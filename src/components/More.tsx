@@ -1,0 +1,241 @@
+import { useRef } from 'react';
+import { useApp } from '../lib/store';
+import { Sheet, SheetHeader } from './ui';
+import { MIN, ageInfo, fmtDate, fmtDur, fmtTime, startOfDay, DAY } from '../lib/time';
+import { eventTitle, summarize } from '../lib/events';
+import { cn } from '../utils/cn';
+
+export function buildReport(
+  profileName: string,
+  birth: string,
+  events: ReturnType<typeof useApp>['events'],
+  days = 7,
+) {
+  const today = startOfDay(Date.now());
+  const age = ageInfo(birth);
+  const lines: string[] = [];
+  lines.push(`Отчёт для врача — ${profileName}`);
+  lines.push(`Возраст: ${age.text}${birth ? ` (род. ${fmtDate(new Date(birth + 'T00:00:00').getTime())})` : ''}`);
+  lines.push(`Период: последние ${days} дн. · ${fmtDate(today - (days - 1) * DAY)} — ${fmtDate(today)}`);
+  lines.push('');
+  const sums = [];
+  for (let i = 0; i < days; i++) sums.push({ d: today - i * DAY, s: summarize(events, today - i * DAY) });
+  const act = sums.filter((x) => x.s.feeds || x.s.sleepMs || x.s.diapers);
+  const n = Math.max(1, act.length);
+  const avg = (f: (s: ReturnType<typeof summarize>) => number) => act.reduce((a, x) => a + f(x.s), 0) / n;
+  lines.push('В СРЕДНЕМ ЗА ДЕНЬ');
+  lines.push(`• Кормлений: ${avg((s) => s.feeds).toFixed(1)}`);
+  lines.push(`• Смесь/молоко из бутылочки: ${Math.round(avg((s) => s.bottleMl))} мл`);
+  lines.push(`• Сон: ${fmtDur(avg((s) => s.sleepMs))} (днём ${fmtDur(avg((s) => s.napMs))}, ночью ${fmtDur(avg((s) => s.nightMs))})`);
+  lines.push(`• Подгузников: ${avg((s) => s.diapers).toFixed(1)} (мокрых ${avg((s) => s.wet).toFixed(1)}, грязных ${avg((s) => s.dirty).toFixed(1)})`);
+  const from = today - (days - 1) * DAY;
+  const rel = events.filter((e) => e.start >= from);
+  const temps = rel.filter((e) => e.type === 'temp');
+  const meds = rel.filter((e) => e.type === 'med');
+  const growth = events.filter((e) => e.type === 'growth').slice(0, 3);
+  const solids = [...new Set(rel.filter((e) => e.type === 'solids' && e.food).map((e) => e.food))];
+  if (temps.length) {
+    lines.push('');
+    lines.push('ТЕМПЕРАТУРА');
+    temps.forEach((e) => lines.push(`• ${fmtDate(e.start)} ${fmtTime(e.start)} — ${e.valueC} °C`));
+  }
+  if (meds.length) {
+    lines.push('');
+    lines.push('ЛЕКАРСТВА');
+    meds.forEach((e) => lines.push(`• ${fmtDate(e.start)} ${fmtTime(e.start)} — ${e.name || ''} ${e.dose || ''}`));
+  }
+  if (solids.length) {
+    lines.push('');
+    lines.push('ПРИКОРМ: ' + solids.join(', '));
+  }
+  if (growth.length) {
+    lines.push('');
+    lines.push('ИЗМЕРЕНИЯ');
+    growth.forEach((e) => lines.push(`• ${fmtDate(e.start)} — ${eventTitle(e).replace('Измерения · ', '')}`));
+  }
+  void MIN;
+  return lines.join('\n');
+}
+
+export function ReportSheet() {
+  const { closeSheet, events, profile, showToast } = useApp();
+  const text = buildReport(profile.name, profile.birth, events, 7);
+  const share = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Отчёт для врача', text });
+        return;
+      }
+    } catch {
+      return;
+    }
+    copy();
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Отчёт скопирован');
+    } catch {
+      showToast('Не удалось скопировать');
+    }
+  };
+  return (
+    <Sheet onClose={closeSheet}>
+      <SheetHeader title="📋 Отчёт для врача" sub="Сводка за 7 дней — покажите педиатру или отправьте партнёру" onClose={closeSheet} />
+      <pre className="stat mt-3 max-h-[45vh] overflow-auto whitespace-pre-wrap text-[13px] leading-relaxed" style={{ fontFamily: 'inherit' }}>
+        {text}
+      </pre>
+      <div className="mt-4 grid grid-cols-2 gap-2.5">
+        <button className="ghost" onClick={copy}>
+          Копировать
+        </button>
+        <button className="primary" onClick={share}>
+          Поделиться
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+export default function More() {
+  const { state, profile, events, openSheet, setSettings, importData, resetAll, showToast, switchProfile } = useApp();
+  const file = useRef<HTMLInputElement>(null);
+
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `baby-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    showToast('Резервная копия сохранена');
+  };
+
+  const onImport = (f?: File) => {
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const ok = importData(JSON.parse(String(r.result)));
+        showToast(ok ? 'Данные импортированы' : 'Неверный формат файла');
+      } catch {
+        showToast('Не удалось прочитать файл');
+      }
+    };
+    r.readAsText(f);
+    if (file.current) file.current.value = '';
+  };
+
+  const enableNotif = async (on: boolean) => {
+    if (on && 'Notification' in window && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission();
+      } catch {
+        /* noop */
+      }
+    }
+    setSettings({ reminders: on });
+  };
+
+  return (
+    <div>
+      <div className="h1 mb-3">Ещё</div>
+
+      <div className="card">
+        <div className="title">Малыши</div>
+        {state.profiles.map((p) => (
+          <div key={p.id} className="event">
+            <button className="avatar" style={{ background: `color-mix(in srgb, ${p.color} 25%, var(--card))` }} onClick={() => switchProfile(p.id)}>
+              {p.gender === 'girl' ? '👧' : p.gender === 'boy' ? '👦' : '👶'}
+            </button>
+            <button className="min-w-0 flex-1 text-left" onClick={() => switchProfile(p.id)}>
+              <span className="block font-extrabold">
+                {p.name} {p.id === profile.id && <span className="chip on !px-2 !py-0.5 !text-[10px]">активный</span>}
+              </span>
+              <span className="mini block">{ageInfo(p.birth).text}</span>
+            </button>
+            <button className="ghost" onClick={() => openSheet({ kind: 'profile', id: p.id })}>
+              ✎
+            </button>
+          </div>
+        ))}
+        <button className="ghost mt-3 w-full" onClick={() => openSheet({ kind: 'profile', id: undefined })}>
+          Редактировать профиль
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <button className="card !mb-3.5 text-left" onClick={() => openSheet({ kind: 'report' })}>
+          <div className="text-3xl">📋</div>
+          <div className="mt-1 font-extrabold">Отчёт для врача</div>
+          <div className="hint !text-[12px]">Сводка за неделю одним касанием</div>
+        </button>
+        <button className="card !mb-3.5 text-left" onClick={() => openSheet({ kind: 'sounds' })}>
+          <div className="text-3xl">🎧</div>
+          <div className="mt-1 font-extrabold">Звуки для сна</div>
+          <div className="hint !text-[12px]">Шум, океан, колыбельная</div>
+        </button>
+      </div>
+
+      <div className="card">
+        <div className="title">Напоминания</div>
+        <label className="flex items-center justify-between gap-3">
+          <span>
+            <span className="block font-bold">Напоминать о кормлении</span>
+            <span className="mini block">Уведомление, когда прошло заданное время</span>
+          </span>
+          <input type="checkbox" checked={state.settings.reminders} onChange={(e) => enableNotif(e.target.checked)} />
+        </label>
+        <div className="mt-4 flex items-center justify-between">
+          <span className="font-bold">Интервал</span>
+          <span className="font-extrabold" style={{ color: 'var(--primary)' }}>
+            каждые {state.settings.feedInterval} ч
+          </span>
+        </div>
+        <input type="range" min={1} max={6} step={0.5} value={state.settings.feedInterval} onChange={(e) => setSettings({ feedInterval: Number(e.target.value) })} />
+      </div>
+
+      <div className="card">
+        <div className="title">Оформление</div>
+        <div className="seg">
+          {([['auto', '🌗 Авто'], ['light', '☀️ Светлая'], ['dark', '🌙 Тёмная']] as const).map(([k, l]) => (
+            <button key={k} className={cn(state.settings.theme === k && 'on')} onClick={() => setSettings({ theme: k })}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="title">Данные</div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button className="ghost" onClick={exportJson}>
+            ⬇️ Экспорт
+          </button>
+          <button className="ghost" onClick={() => file.current?.click()}>
+            ⬆️ Импорт
+          </button>
+        </div>
+        <input ref={file} type="file" accept="application/json,.json" className="hide" onChange={(e) => onImport(e.target.files?.[0])} />
+        <div className="hint mt-3">
+          Все данные хранятся только в вашем браузере ({events.length} записей у {profile.name}). Сделайте резервную копию и передайте файл партнёру, чтобы вести дневник вдвоём.
+        </div>
+        <button
+          className="danger mt-3 w-full"
+          onClick={() => {
+            if (confirm('Удалить ВСЕ данные? Это действие нельзя отменить.')) {
+              resetAll();
+              showToast('Данные сброшены');
+            }
+          }}
+        >
+          Удалить все данные
+        </button>
+      </div>
+
+      <div className="hint px-1 text-center text-[12px]">
+        «Малыш» — трекер для родителей, не медицинское изделие. При сомнениях обращайтесь к врачу.
+      </div>
+    </div>
+  );
+}

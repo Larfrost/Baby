@@ -1,0 +1,430 @@
+import { useMemo } from 'react';
+import { useApp, useNow } from '../lib/store';
+import {
+  HOUR,
+  MIN,
+  ageInfo,
+  fmtDur,
+  fmtDurShort,
+  fmtHMS,
+  fmtTime,
+  startOfDay,
+  wakeWindowForAge,
+} from '../lib/time';
+import { eventTitle, isFeed, summarize } from '../lib/events';
+import { bandForAge } from '../data/content';
+import { Ring } from './ui';
+import DayStrip from './DayStrip';
+import EventRow from './EventRow';
+import { useSound } from '../lib/sounds';
+
+function Header() {
+  const { profile, state, switchProfile, openSheet } = useApp();
+  const age = ageInfo(profile.birth);
+  return (
+    <div className="mb-3 flex items-center gap-3">
+      <button
+        className="avatar"
+        style={{ background: `color-mix(in srgb, ${profile.color} 25%, var(--card))` }}
+        onClick={() => openSheet({ kind: 'profile', id: profile.id })}
+        aria-label="Профиль"
+      >
+        {profile.gender === 'girl' ? '👧' : profile.gender === 'boy' ? '👦' : '👶'}
+      </button>
+      <button className="min-w-0 flex-1 text-left" onClick={() => openSheet({ kind: 'profile', id: profile.id })}>
+        <div className="h1 truncate">{profile.name}</div>
+        <div className="mini">{age.text}</div>
+      </button>
+      {state.profiles.length > 1 && (
+        <div className="flex gap-1">
+          {state.profiles.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => switchProfile(p.id)}
+              className="grid h-9 w-9 place-items-center rounded-xl text-sm font-extrabold text-white"
+              style={{ background: p.color, opacity: p.id === profile.id ? 1 : 0.4 }}
+            >
+              {p.name.slice(0, 1).toUpperCase()}
+            </button>
+          ))}
+        </div>
+      )}
+      <button className="ghost" onClick={() => openSheet({ kind: 'sounds' })} aria-label="Звуки для сна">
+        🎧
+      </button>
+    </div>
+  );
+}
+
+function NursingTimerCard() {
+  const { active, switchNursing, togglePauseNursing, finishNursing, cancelNursing } = useApp();
+  const now = useNow();
+  const n = active.nursing;
+  if (!n) return null;
+  let total = 0;
+  n.segments.forEach((s) => {
+    if (s.end) total += s.end - s.start;
+    else if (!n.pausedAt) total += now - s.start;
+  });
+  const cur = n.segments[n.segments.length - 1];
+  const curMs = !n.pausedAt && cur && !cur.end ? now - cur.start : 0;
+  const L = n.segments.filter((s) => s.side === 'L').reduce((a, s) => a + ((s.end || (n.pausedAt ? s.start : now)) - s.start), 0);
+  const R = n.segments.filter((s) => s.side === 'R').reduce((a, s) => a + ((s.end || (n.pausedAt ? s.start : now)) - s.start), 0);
+  return (
+    <div className="timer-card feed">
+      <div className="relative z-[1] flex items-start justify-between">
+        <div>
+          <div className="sub">
+            🤱 Кормление грудью · {cur.side === 'L' ? 'левая' : 'правая'} {n.pausedAt ? '· пауза' : ''}
+          </div>
+          <div className={`big mt-1 ${n.pausedAt ? '' : 'pulse'}`}>{fmtHMS(total)}</div>
+          <div className="sub mt-1">
+            Текущая грудь: {fmtHMS(curMs)} · Л {Math.round(L / MIN)} м / П {Math.round(R / MIN)} м
+          </div>
+        </div>
+      </div>
+      <div className="relative z-[1] mt-3 grid grid-cols-3 gap-2">
+        <button className="pill" onClick={switchNursing}>
+          ⇄ Другая грудь
+        </button>
+        <button className="pill" onClick={togglePauseNursing}>
+          {n.pausedAt ? '▶ Продолжить' : '⏸ Пауза'}
+        </button>
+        <button className="pill" style={{ background: '#fff', color: '#e0446f' }} onClick={finishNursing}>
+          ✓ Готово
+        </button>
+      </div>
+      <button className="relative z-[1] mt-2 text-xs font-bold opacity-80" onClick={() => confirm('Отменить кормление без сохранения?') && cancelNursing()}>
+        Отменить
+      </button>
+    </div>
+  );
+}
+
+function SleepTimerCard() {
+  const { active, finishSleep, cancelSleep, profile } = useApp();
+  const now = useNow();
+  const s = active.sleep;
+  if (!s) return null;
+  const age = ageInfo(profile.birth);
+  return (
+    <div className="timer-card sleep">
+      <div className="sub relative z-[1]">😴 Малыш спит с {fmtTime(s.start)}</div>
+      <div className="big pulse relative z-[1] mt-1">{fmtHMS(now - s.start)}</div>
+      <div className="sub relative z-[1] mt-1">{age.known ? 'Тихо, не будите 🤫' : 'Шшш...'}</div>
+      <div className="relative z-[1] mt-3 grid grid-cols-2 gap-2">
+        <button className="pill" style={{ background: '#fff', color: '#4f5fe0' }} onClick={finishSleep}>
+          ☀️ Проснулся
+        </button>
+        <button className="pill" onClick={() => confirm('Отменить сон без сохранения?') && cancelSleep()}>
+          Отменить
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PumpTimerCard() {
+  const { active, cancelPumping, openSheet } = useApp();
+  const now = useNow();
+  const p = active.pumping;
+  if (!p) return null;
+  return (
+    <div className="timer-card pump">
+      <div className="sub relative z-[1]">🫗 Сцеживание · {p.side === 'both' ? 'обе' : p.side === 'L' ? 'левая' : 'правая'}</div>
+      <div className="big pulse relative z-[1] mt-1">{fmtHMS(now - p.start)}</div>
+      <div className="relative z-[1] mt-3 grid grid-cols-2 gap-2">
+        <button className="pill" style={{ background: '#fff', color: '#0f8f84' }} onClick={() => openSheet({ kind: 'pumpFinish' })}>
+          ✓ Завершить
+        </button>
+        <button className="pill" onClick={() => confirm('Отменить сцеживание?') && cancelPumping()}>
+          Отменить
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Прогноз следующего сна по окнам бодрствования (как в Huckleberry) */
+function SleepPrediction() {
+  const { events, active, profile, startSleep } = useApp();
+  const now = useNow(15000);
+  const age = ageInfo(profile.birth);
+  if (active.sleep) return null;
+  const lastSleep = events.find((e) => e.type === 'sleep' && e.end);
+  const [wMin, wMax] = wakeWindowForAge(age.monthsFloat);
+  if (!lastSleep || !lastSleep.end) {
+    return (
+      <div className="card flex items-center gap-3">
+        <span className="text-3xl">🌙</span>
+        <div className="flex-1">
+          <div className="font-extrabold">Прогноз сна</div>
+          <div className="hint">Запишите первый сон — и мы подскажем, когда малышу пора спать снова.</div>
+        </div>
+        <button className="ghost" onClick={startSleep}>
+          Уснул
+        </button>
+      </div>
+    );
+  }
+  const awake = now - lastSleep.end;
+  const progress = awake / (wMax * MIN);
+  const startIn = lastSleep.end + wMin * MIN - now;
+  const endIn = lastSleep.end + wMax * MIN - now;
+  let status: string;
+  let color = '#fff';
+  let bg = 'linear-gradient(135deg,#5b8def,#8b7cf5)';
+  if (startIn > 0) status = `Окно сна через ~${fmtDurShort(startIn)}`;
+  else if (endIn > 0) {
+    status = 'Пора укладывать 💤';
+    bg = 'linear-gradient(135deg,#f59e0b,#ff7a59)';
+  } else {
+    status = 'Пересып бодрствования — укладывайте скорее';
+    bg = 'linear-gradient(135deg,#e5484d,#ff7a59)';
+  }
+  return (
+    <div className="card relative overflow-hidden text-white" style={{ background: bg }}>
+      <div className="relative z-[1] flex items-center gap-4">
+        <Ring progress={progress} color={color}>
+          <div className="text-[11px] font-bold opacity-80">бодрствует</div>
+          <div className="text-[20px] font-extrabold leading-tight">{fmtDurShort(awake)}</div>
+        </Ring>
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider opacity-80">Следующий сон</div>
+          <div className="text-[17px] font-extrabold leading-tight">{status}</div>
+          <div className="mt-1 text-[12px] font-semibold opacity-90">
+            {age.known ? `Для ${age.text}: окно ${fmtDur(wMin * MIN)} – ${fmtDur(wMax * MIN)}` : 'Укажите дату рождения для точного прогноза'}
+          </div>
+          <button className="pill mt-2" style={{ background: '#fff', color: '#4f5fe0' }} onClick={startSleep}>
+            😴 Уснул
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Status() {
+  const { events, state, active } = useApp();
+  const now = useNow(15000);
+  const lastFeed = events.find(isFeed);
+  const lastDiaper = events.find((e) => e.type === 'diaper');
+  const lastSleep = events.find((e) => e.type === 'sleep' && e.end);
+  const nextFeed = lastFeed ? lastFeed.start + state.settings.feedInterval * HOUR : null;
+  return (
+    <div className="card">
+      <div className="title">Сейчас</div>
+      <div className="grid grid-cols-3 gap-2.5">
+        <div className="stat">
+          <div className="l">🍼 Кормили</div>
+          <div className="v">{lastFeed ? fmtDurShort(now - lastFeed.start) : '—'}</div>
+          <div className="s">
+            {lastFeed ? 'назад' : 'нет записей'}
+          </div>
+        </div>
+        <div className="stat">
+          <div className="l">😴 Проснулся</div>
+          <div className="v">{active.sleep ? 'спит' : lastSleep?.end ? fmtDurShort(now - lastSleep.end) : '—'}</div>
+          <div className="s">{active.sleep ? 'идёт сон' : lastSleep ? 'назад' : 'нет записей'}</div>
+        </div>
+        <div className="stat">
+          <div className="l">🧷 Подгузник</div>
+          <div className="v">{lastDiaper ? fmtDurShort(now - lastDiaper.start) : '—'}</div>
+          <div className="s">{lastDiaper ? 'назад' : 'нет записей'}</div>
+        </div>
+      </div>
+      {nextFeed && !active.nursing && (
+        <div className="hint mt-3">
+          {nextFeed > now ? (
+            <>
+              🔔 Следующее кормление примерно через <b>{fmtDurShort(nextFeed - now)}</b> ({fmtTime(nextFeed)})
+            </>
+          ) : (
+            <b style={{ color: 'var(--danger)' }}>⏰ Пора кормить — прошло больше {state.settings.feedInterval} ч</b>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuickActions() {
+  const { openSheet, startSleep, active, startNursing, state, quickDiaper } = useApp();
+  return (
+    <div className="card">
+      <div className="title">Быстрая запись</div>
+      <div className="grid grid-cols-4 gap-2.5">
+        <button className="btn btn-feed" onClick={() => (active.nursing ? undefined : openSheet({ kind: 'feed' }))}>
+          <span className="ic">🍼</span>
+          <span className="sm">Кормление</span>
+        </button>
+        <button className="btn btn-sleep" onClick={() => (active.sleep ? undefined : startSleep())}>
+          <span className="ic">😴</span>
+          <span className="sm">Сон</span>
+        </button>
+        <button className="btn btn-diaper" onClick={() => openSheet({ kind: 'diaper' })}>
+          <span className="ic">🧷</span>
+          <span className="sm">Подгузник</span>
+        </button>
+        <button className="btn btn-pump" onClick={() => openSheet({ kind: 'pump' })}>
+          <span className="ic">🫗</span>
+          <span className="sm">Сцеж.</span>
+        </button>
+        <button className="btn btn-health" onClick={() => openSheet({ kind: 'event', type: 'temp' })}>
+          <span className="ic">🌡️</span>
+          <span className="sm">Темп.</span>
+        </button>
+        <button className="btn btn-health" onClick={() => openSheet({ kind: 'event', type: 'med' })}>
+          <span className="ic">💊</span>
+          <span className="sm">Лекарство</span>
+        </button>
+        <button className="btn btn-grow" onClick={() => openSheet({ kind: 'event', type: 'growth' })}>
+          <span className="ic">📏</span>
+          <span className="sm">Рост/вес</span>
+        </button>
+        <button className="btn btn-grow" onClick={() => openSheet({ kind: 'event', type: 'note' })}>
+          <span className="ic">📝</span>
+          <span className="sm">Заметка</span>
+        </button>
+      </div>
+      {!active.nursing && (
+        <div className="mt-3 grid grid-cols-2 gap-2.5">
+          <button className="ghost" onClick={() => startNursing(state.last.breastSide === 'L' ? 'R' : 'L')}>
+            🤱 Грудь: начать с {state.last.breastSide === 'L' ? 'правой' : 'левой'}
+          </button>
+          <button className="ghost" onClick={() => quickDiaper(state.last.diaper)}>
+            ⚡ Повторить подгузник
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Today() {
+  const { events } = useApp();
+  const now = useNow(30000);
+  const day = startOfDay(now);
+  const s = useMemo(() => summarize(events, day), [events, day]);
+  const yesterday = useMemo(() => summarize(events, day - 86400000), [events, day]);
+  const cmp = (a: number, b: number) => (b ? (a >= b ? '▲ ' : '▼ ') + Math.abs(a - b) : '');
+  return (
+    <div className="card">
+      <div className="title">Сегодня</div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="stat">
+          <div className="l">🍼 Кормления</div>
+          <div className="v">{s.feeds}</div>
+          <div className="s">
+            {s.bottleMl ? s.bottleMl + ' мл · ' : ''}
+            {s.nursingMs ? 'грудь ' + fmtDur(s.nursingMs) : s.bottleMl ? '' : 'пока нет'}
+            {yesterday.feeds ? ' · вчера ' + yesterday.feeds : ''}
+          </div>
+        </div>
+        <div className="stat">
+          <div className="l">😴 Сон</div>
+          <div className="v">{fmtDur(s.sleepMs)}</div>
+          <div className="s">
+            дн. {fmtDur(s.napMs)} · ноч. {fmtDur(s.nightMs)}
+          </div>
+        </div>
+        <div className="stat">
+          <div className="l">🧷 Подгузники</div>
+          <div className="v">{s.diapers}</div>
+          <div className="s">
+            💧 {s.wet} · 💩 {s.dirty} {s.diapers ? cmp(s.diapers, yesterday.diapers) && '· ' + cmp(s.diapers, yesterday.diapers) : ''}
+          </div>
+        </div>
+        <div className="stat">
+          <div className="l">🫗 Сцежено</div>
+          <div className="v">{s.pumpMl ? s.pumpMl + ' мл' : '—'}</div>
+          <div className="s">{s.solids ? 'Прикорм: ' + s.solids : 'Прикорма пока нет'}</div>
+        </div>
+      </div>
+      <div className="mt-4">
+        <DayStrip events={events} day={day} now={now} />
+      </div>
+    </div>
+  );
+}
+
+function DailyTip() {
+  const { profile, setTab } = useApp();
+  const age = ageInfo(profile.birth);
+  const band = bandForAge(age.monthsFloat);
+  const dayIdx = Math.floor(Date.now() / 86400000);
+  const tip = band.tips[dayIdx % band.tips.length];
+  const play = band.play[dayIdx % band.play.length];
+  return (
+    <div className="card">
+      <div className="title">Идея дня · {band.title}</div>
+      <div className="flex items-start gap-3">
+        <span className="dot growth text-[26px]">{play.icon}</span>
+        <div className="flex-1">
+          <div className="font-extrabold">{play.title}</div>
+          <div className="hint">{play.text}</div>
+        </div>
+      </div>
+      <div className="banner info mb-0 mt-3">
+        <span>💡</span>
+        <div className="flex-1 text-[13px]">{tip}</div>
+      </div>
+      <button className="ghost mt-3 w-full" onClick={() => setTab('grow')}>
+        Развитие, вехи и прививки →
+      </button>
+    </div>
+  );
+}
+
+function SoundBanner() {
+  const { openSheet } = useApp();
+  const snd = useSound();
+  if (snd.playing) return null;
+  return (
+    <button
+      className="card mb-3.5 flex w-full items-center gap-3 text-left"
+      style={{ background: 'color-mix(in srgb, var(--sleep) 12%, var(--card))' }}
+      onClick={() => openSheet({ kind: 'sounds' })}
+    >
+      <span className="text-3xl">🎧</span>
+      <span className="flex-1">
+        <span className="block font-extrabold">Звуки для сна</span>
+        <span className="hint block">Белый шум, океан, сердцебиение, колыбельная — с таймером выключения</span>
+      </span>
+      <span className="muted">›</span>
+    </button>
+  );
+}
+
+export default function Home() {
+  const { events, profile, openSheet } = useApp();
+  const recent = events.slice(0, 5);
+  const noBirth = !profile.birth;
+  return (
+    <div>
+      <Header />
+      {noBirth && (
+        <button className="banner info w-full text-left" onClick={() => openSheet({ kind: 'profile', id: profile.id })}>
+          <span>🎂</span>
+          <span className="flex-1">Укажите дату рождения — мы подстроим прогноз сна, советы, вехи и прививки под возраст.</span>
+        </button>
+      )}
+      <NursingTimerCard />
+      <SleepTimerCard />
+      <PumpTimerCard />
+      <SleepPrediction />
+      <QuickActions />
+      <Status />
+      <Today />
+      <SoundBanner />
+      <DailyTip />
+      <div className="card">
+        <div className="title">Последние записи</div>
+        {recent.length ? recent.map((e) => <EventRow key={e.id} e={e} showDay />) : <div className="empty">Пока пусто. Нажмите «Кормление» или «Сон», чтобы начать 👆</div>}
+        {events[0] && (
+          <div className="hint mt-2">Последнее: {eventTitle(events[0])}</div>
+        )}
+      </div>
+    </div>
+  );
+}
