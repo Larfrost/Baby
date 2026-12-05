@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { cn } from '../utils/cn';
 import GrowthTab from './GrowthTab';
+import SleepPlanTab from './SleepPlanTab';
 import { FoodsTab, IdeasTab, MilestonesTab, VaccinesTab } from './DevTabs';
 
 const TABS = [
+  ['sleep', '😴 Режим сна'],
   ['growth', '📈 Рост'],
   ['miles', '🏅 Вехи'],
   ['vacc', '💉 Прививки'],
@@ -12,7 +14,7 @@ const TABS = [
 ] as const;
 
 export default function Grow() {
-  const [t, setT] = useState<(typeof TABS)[number][0]>('growth');
+  const [t, setT] = useState<(typeof TABS)[number][0]>('sleep');
   return (
     <div>
       <div className="h1 mb-3">Развитие</div>
@@ -23,6 +25,7 @@ export default function Grow() {
           </button>
         ))}
       </div>
+      {t === 'sleep' && <SleepPlanTab />}
       {t === 'growth' && <GrowthTab />}
       {t === 'miles' && <MilestonesTab />}
       {t === 'vacc' && <VaccinesTab />}
