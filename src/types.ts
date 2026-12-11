@@ -77,6 +77,8 @@ export interface Settings {
   theme: 'auto' | 'light' | 'dark';
   feedInterval: number;
   reminders: boolean;
+  quietHoursStart: string;
+  quietHoursEnd: string;
   onboarded: boolean;
 }
 
