@@ -18,7 +18,7 @@ export function buildReport(
   lines.push(`Возраст: ${age.text}${birth ? ` (род. ${fmtDate(new Date(birth + 'T00:00:00').getTime())})` : ''}`);
   lines.push(`Период: последние ${days} дн. · ${fmtDate(today - (days - 1) * DAY)} — ${fmtDate(today)}`);
   lines.push('');
-  const sums = [];
+  const sums: { d: number; s: ReturnType<typeof summarize> }[] = [];
   for (let i = 0; i < days; i++) sums.push({ d: today - i * DAY, s: summarize(events, today - i * DAY) });
   // Среднее считаем по каждому календарному дню периода, включая дни без записей.
   const n = Math.max(1, days);
@@ -29,7 +29,6 @@ export function buildReport(
   lines.push(`• Сон: ${fmtDur(avg((s) => s.sleepMs))} (днём ${fmtDur(avg((s) => s.napMs))}, ночью ${fmtDur(avg((s) => s.nightMs))})`);
   lines.push(`• Подгузников: ${avg((s) => s.diapers).toFixed(1)} (мокрых ${avg((s) => s.wet).toFixed(1)}, грязных ${avg((s) => s.dirty).toFixed(1)})`);
   const from = today - (days - 1) * DAY;
-  // Не включаем будущие записи и события за пределами выбранного периода.
   const rel = events.filter((e) => e.start >= from && e.start < today + DAY);
   const temps = rel.filter((e) => e.type === 'temp');
   const meds = rel.filter((e) => e.type === 'med');
@@ -54,7 +53,7 @@ export function buildReport(
     lines.push('ИЗМЕРЕНИЯ');
     growth.forEach((e) => lines.push(`• ${fmtDate(e.start)} — ${eventTitle(e).replace('Измерения · ', '')}`));
   }
-  return lines.join('\n');
+  return lines.join('\\n');
 }
 
 export function ReportSheet() {
@@ -86,29 +85,53 @@ export function ReportSheet() {
         {text}
       </pre>
       <div className="mt-4 grid grid-cols-2 gap-2.5">
-        <button className="ghost" onClick={copy}>
-          Копировать
-        </button>
-        <button className="primary" onClick={share}>
-          Поделиться
-        </button>
+        <button className="ghost" onClick={copy}>Копировать</button>
+        <button className="primary" onClick={share}>Поделиться</button>
       </div>
     </Sheet>
   );
+}
+
+function csvCell(value: unknown) {
+  const text = value == null ? '' : String(value);
+  return '"' + text.replace(/"/g, '""') + '"';
 }
 
 export default function More() {
   const { state, profile, events, openSheet, setSettings, importData, resetAll, showToast, switchProfile } = useApp();
   const file = useRef<HTMLInputElement>(null);
 
-  const exportJson = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const download = (content: string, name: string, type: string) => {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `baby-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.href = url;
+    a.download = name;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
+  const exportJson = () => {
+    download(JSON.stringify(state, null, 2), `baby-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
     showToast('Резервная копия сохранена');
+  };
+
+  const exportCsv = () => {
+    const profiles = new Map(state.profiles.map((p) => [p.id, p.name]));
+    const rows = [
+      ['Дата', 'Время', 'Ребёнок', 'Тип записи', 'Описание', 'Данные записи'],
+      ...state.events.slice().sort((a, b) => a.start - b.start).map((e) => [
+        new Date(e.start).toLocaleDateString('ru-RU'),
+        new Date(e.start).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
+        profiles.get(e.profileId) || '',
+        e.type,
+        eventTitle(e),
+        JSON.stringify(e),
+      ]),
+    ];
+    const csv = '\\uFEFF' + rows.map((row) => row.map(csvCell).join(';')).join('\\r\\n');
+    download(csv, `baby-events-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8');
+    showToast('Таблица записей сохранена');
   };
 
   const onImport = (f?: File) => {
@@ -117,9 +140,9 @@ export default function More() {
     r.onload = () => {
       try {
         const ok = importData(JSON.parse(String(r.result)));
-        showToast(ok ? 'Данные импортированы' : 'Неверный формат файла');
+        showToast(ok ? 'Данные импортированы' : 'Файл не прошёл проверку. Текущие данные не изменены');
       } catch {
-        showToast('Не удалось прочитать файл');
+        showToast('Не удалось прочитать файл. Текущие данные не изменены');
       }
     };
     r.readAsText(f);
@@ -128,11 +151,7 @@ export default function More() {
 
   const enableNotif = async (on: boolean) => {
     if (on && 'Notification' in window && Notification.permission === 'default') {
-      try {
-        await Notification.requestPermission();
-      } catch {
-        /* noop */
-      }
+      try { await Notification.requestPermission(); } catch { /* noop */ }
     }
     setSettings({ reminders: on });
   };
@@ -149,48 +168,33 @@ export default function More() {
               {p.gender === 'girl' ? '👧' : p.gender === 'boy' ? '👦' : '👶'}
             </button>
             <button className="min-w-0 flex-1 text-left" onClick={() => switchProfile(p.id)}>
-              <span className="block font-extrabold">
-                {p.name} {p.id === profile.id && <span className="chip on !px-2 !py-0.5 !text-[10px]">активный</span>}
-              </span>
+              <span className="block font-extrabold">{p.name} {p.id === profile.id && <span className="chip on !px-2 !py-0.5 !text-[10px]">активный</span>}</span>
               <span className="mini block">{ageInfo(p.birth).text}</span>
             </button>
-            <button className="ghost" onClick={() => openSheet({ kind: 'profile', id: p.id })}>
-              ✎
-            </button>
+            <button className="ghost" onClick={() => openSheet({ kind: 'profile', id: p.id })}>✎</button>
           </div>
         ))}
-        <button className="ghost mt-3 w-full" onClick={() => openSheet({ kind: 'profile', id: undefined })}>
-          Редактировать профиль
-        </button>
+        <button className="ghost mt-3 w-full" onClick={() => openSheet({ kind: 'profile', id: undefined })}>Редактировать профиль</button>
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
         <button className="card !mb-3.5 text-left" onClick={() => openSheet({ kind: 'report' })}>
-          <div className="text-3xl">📋</div>
-          <div className="mt-1 font-extrabold">Отчёт для врача</div>
-          <div className="hint !text-[12px]">Сводка за неделю одним касанием</div>
+          <div className="text-3xl">📋</div><div className="mt-1 font-extrabold">Отчёт для врача</div><div className="hint !text-[12px]">Сводка за неделю одним касанием</div>
         </button>
         <button className="card !mb-3.5 text-left" onClick={() => openSheet({ kind: 'sounds' })}>
-          <div className="text-3xl">🎧</div>
-          <div className="mt-1 font-extrabold">Звуки для сна</div>
-          <div className="hint !text-[12px]">Шум, океан, колыбельная</div>
+          <div className="text-3xl">🎧</div><div className="mt-1 font-extrabold">Звуки для сна</div><div className="hint !text-[12px]">Шум, океан, колыбельная</div>
         </button>
       </div>
 
       <div className="card">
         <div className="title">Напоминания</div>
         <label className="flex items-center justify-between gap-3">
-          <span>
-            <span className="block font-bold">Напоминать о кормлении</span>
-            <span className="mini block">Уведомление, когда прошло заданное время</span>
-          </span>
+          <span><span className="block font-bold">Напоминать о кормлении</span><span className="mini block">Уведомление, когда прошло заданное время</span></span>
           <input type="checkbox" checked={state.settings.reminders} onChange={(e) => enableNotif(e.target.checked)} />
         </label>
         <div className="mt-4 flex items-center justify-between">
           <span className="font-bold">Интервал</span>
-          <span className="font-extrabold" style={{ color: 'var(--primary)' }}>
-            каждые {state.settings.feedInterval} ч
-          </span>
+          <span className="font-extrabold" style={{ color: 'var(--primary)' }}>каждые {state.settings.feedInterval} ч</span>
         </div>
         <input type="range" min={1} max={6} step={0.5} value={state.settings.feedInterval} onChange={(e) => setSettings({ feedInterval: Number(e.target.value) })} />
       </div>
@@ -199,43 +203,28 @@ export default function More() {
         <div className="title">Оформление</div>
         <div className="seg">
           {([['auto', '🌗 Авто'], ['light', '☀️ Светлая'], ['dark', '🌙 Тёмная']] as const).map(([k, l]) => (
-            <button key={k} className={cn(state.settings.theme === k && 'on')} onClick={() => setSettings({ theme: k })}>
-              {l}
-            </button>
+            <button key={k} className={cn(state.settings.theme === k && 'on')} onClick={() => setSettings({ theme: k })}>{l}</button>
           ))}
         </div>
       </div>
 
       <div className="card">
-        <div className="title">Данные</div>
+        <div className="title">Данные и резервные копии</div>
         <div className="grid grid-cols-2 gap-2.5">
-          <button className="ghost" onClick={exportJson}>
-            ⬇️ Экспорт
-          </button>
-          <button className="ghost" onClick={() => file.current?.click()}>
-            ⬆️ Импорт
-          </button>
+          <button className="ghost" onClick={exportJson}>⬇️ Полная копия</button>
+          <button className="ghost" onClick={exportCsv}>📊 Таблица CSV</button>
+          <button className="ghost col-span-2" onClick={() => file.current?.click()}>⬆️ Восстановить из копии</button>
         </div>
         <input ref={file} type="file" accept="application/json,.json" className="hide" onChange={(e) => onImport(e.target.files?.[0])} />
         <div className="hint mt-3">
-          Все данные хранятся только в вашем браузере ({events.length} записей у {profile.name}). Сделайте резервную копию и передайте файл партнёру, чтобы вести дневник вдвоём.
+          Данные пока хранятся на этом устройстве ({events.length} записей у {profile.name}). JSON-файл содержит профили и настройки; CSV удобно открыть в таблицах. Перед импортом текущая версия автоматически попадёт в резервную копию.
         </div>
-        <button
-          className="danger mt-3 w-full"
-          onClick={() => {
-            if (confirm('Удалить ВСЕ данные? Это действие нельзя отменить.')) {
-              resetAll();
-              showToast('Данные сброшены');
-            }
-          }}
-        >
-          Удалить все данные
-        </button>
+        <button className="danger mt-3 w-full" onClick={() => {
+          if (confirm('Удалить ВСЕ данные? Это действие нельзя отменить.')) { resetAll(); showToast('Данные сброшены'); }
+        }}>Удалить все данные</button>
       </div>
 
-      <div className="hint px-1 text-center text-[12px]">
-        «Малыш» — трекер для родителей, не медицинское изделие. При сомнениях обращайтесь к врачу.
-      </div>
+      <div className="hint px-1 text-center text-[12px]">«Малыш» — трекер для родителей, не медицинское изделие. При сомнениях обращайтесь к врачу.</div>
     </div>
   );
 }
