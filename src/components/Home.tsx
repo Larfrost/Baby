@@ -102,6 +102,17 @@ function NursingTimerCard() {
   );
 }
 
+function sleepDurationRange(samples: number[], fallback: number) {
+  if (!samples.length) return { low: Math.max(15 * MIN, fallback - Math.max(15 * MIN, fallback * 0.15)), high: fallback + Math.max(15 * MIN, fallback * 0.15) };
+  const sorted = [...samples].sort((a, b) => a - b);
+  const percentile = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))];
+  const spread = sorted.length < 3 ? 20 * MIN : 0;
+  return {
+    low: Math.max(15 * MIN, percentile(0.25) - spread),
+    high: percentile(0.75) + spread,
+  };
+}
+
 function SleepTimerCard() {
   const { active, finishSleep, cancelSleep, profile, events } = useApp();
   const now = useNow(15000);
@@ -123,12 +134,14 @@ function SleepTimerCard() {
     .map((e) => (e.end || 0) - e.start)
     .sort((a, b) => a - b);
   const napIndex = previous.filter((e) => e.start >= startOfDay(now) && new Date(e.start).getHours() >= 6 && new Date(e.start).getHours() < 19).length;
-  const expectedDuration = similar.length
-    ? similar[Math.floor(similar.length / 2)]
-    : night
-      ? 10 * HOUR
-      : (normForMonths(age.monthsFloat).naps[Math.min(napIndex, normForMonths(age.monthsFloat).naps.length - 1)] || 60) * MIN;
+  const fallbackDuration = night
+    ? 10 * HOUR
+    : (normForMonths(age.monthsFloat).naps[Math.min(napIndex, normForMonths(age.monthsFloat).naps.length - 1)] || 60) * MIN;
+  const wakeRange = sleepDurationRange(similar, fallbackDuration);
+  const expectedDuration = similar.length ? similar[Math.floor(similar.length / 2)] : fallbackDuration;
   const expectedWake = s.start + expectedDuration;
+  const earliestWake = s.start + wakeRange.low;
+  const latestWake = s.start + wakeRange.high;
   const remaining = expectedWake - now;
   return (
     <div className="timer-card sleep">
@@ -136,11 +149,15 @@ function SleepTimerCard() {
       <div className="big pulse relative z-[1] mt-1">{fmtHMS(now - s.start)}</div>
       <div className="relative z-[1] mt-3 rounded-xl px-3 py-2.5" style={{ background: 'rgba(255,255,255,.18)' }}>
         <div className="text-[11px] font-bold uppercase tracking-wide opacity-85">🌤 Ориентировочное пробуждение</div>
-        <div className="mt-0.5 text-[25px] font-extrabold leading-tight">{fmtTime(expectedWake)}</div>
+        <div className="mt-0.5 text-[25px] font-extrabold leading-tight">{fmtTime(earliestWake)}–{fmtTime(latestWake)}</div>
         <div className="mt-0.5 text-[12px] font-semibold">
-          {remaining > 0 ? `Примерно через ${fmtDurShort(remaining)}` : 'Ожидаемое время уже прошло — малыш может проснуться в любой момент'}
+          {now < earliestWake
+            ? `Чаще всего около ${fmtTime(expectedWake)} · примерно через ${fmtDurShort(remaining)}`
+            : now <= latestWake
+              ? 'Сейчас ожидаемое окно пробуждения — ориентируйтесь на сигналы малыша'
+              : 'Окно прогноза прошло — малыш может проснуться в любой момент'}
         </div>
-        <div className="mt-1 text-[10px] opacity-80">Прогноз по возрастным нормам и прошлым снам. Это ориентир, не время для обязательного пробуждения.</div>
+        <div className="mt-1 text-[10px] opacity-80">{similar.length >= 3 ? `Диапазон по ${similar.length} похожим снам` : similar.length ? 'Мало прошлых записей — диапазон расширен' : 'Ориентир по возрастным нормам'} · это не точное расписание и не повод будить малыша.</div>
       </div>
       <div className="sub relative z-[1] mt-2">{age.known ? 'Тихо, не будите 🤫' : 'Шшш...'}</div>
       <div className="relative z-[1] mt-3 grid grid-cols-2 gap-2">
@@ -210,30 +227,7 @@ function SleepPrediction() {
     return (norms[Math.min(todayNaps, norms.length - 1)] || 60) * MIN;
   };
 
-  if (active.sleep) {
-    const expectedDuration = typicalDuration(isNight);
-    const expectedWake = active.sleep.start + expectedDuration;
-    const remaining = expectedWake - now;
-    const progress = (now - active.sleep.start) / expectedDuration;
-    return (
-      <div className="card relative overflow-hidden text-white" style={{ background: 'linear-gradient(135deg,#5146a8,#8b7cf5)' }}>
-        <div className="relative z-[1] flex items-center gap-4">
-          <Ring progress={progress} color="#fff">
-            <div className="text-[11px] font-bold opacity-80">спит уже</div>
-            <div className="text-[19px] font-extrabold leading-tight">{fmtDurShort(now - active.sleep.start)}</div>
-          </Ring>
-          <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider opacity-80">😴 Малыш спит</div>
-            <div className="text-[18px] font-extrabold leading-tight">Пробуждение около {fmtTime(expectedWake)}</div>
-            <div className="mt-1 text-[12px] font-semibold opacity-90">
-              {remaining > 0 ? `Ориентировочно через ${fmtDurShort(remaining)}` : 'Ожидаемое время уже прошло — ориентируйтесь на малыша'}
-            </div>
-            <div className="mt-1 text-[11px] opacity-80">Расчёт по возрасту и прошлым снам. Не нужно будить по таймеру.</div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (active.sleep) return null;
 
   if (!lastSleep?.end) {
     return (
