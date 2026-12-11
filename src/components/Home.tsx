@@ -348,6 +348,50 @@ function Today() {
   );
 }
 
+const CARE_ACTIVITIES = [
+  ['🚶', 'Прогулка'],
+  ['🛁', 'Купание'],
+  ['🤸', 'Выкладывание на живот'],
+  ['💆', 'Массаж'],
+  ['☀️', 'Витамин D'],
+  ['🧼', 'Гигиена'],
+] as const;
+
+function CareRoutines() {
+  const { events, addEvent, openSheet, showToast } = useApp();
+  const now = useNow(30000);
+  const day = startOfDay(now);
+  const done = events.filter((e) => e.type === 'note' && e.text?.startsWith('Уход · ') && e.start >= day && e.start < day + 86400000);
+  const completed = new Set(done.map((e) => e.text?.slice('Уход · '.length)));
+  const log = (label: string) => {
+    addEvent({ type: 'note', start: Date.now(), text: 'Уход · ' + label });
+    showToast('Записано: ' + label);
+  };
+  return (
+    <div className="card">
+      <div className="flex items-center justify-between gap-2">
+        <div className="title !mb-0">Ежедневный уход</div>
+        <span className="chip on !py-1">{completed.size}/{CARE_ACTIVITIES.length}</span>
+      </div>
+      <div className="mini mt-1">Отмечайте прогулки и небольшие ритуалы — записи сохраняются в общей ленте.</div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {CARE_ACTIVITIES.map(([icon, label]) => {
+          const isDone = completed.has(label);
+          return (
+            <button key={label} className={isDone ? 'ghost text-left' : 'event text-left'} onClick={() => log(label)} style={isDone ? { background: 'color-mix(in srgb, var(--ok) 10%, var(--card))' } : undefined}>
+              <span className="text-xl">{icon}</span>
+              <span className="min-w-0 flex-1 text-[13px] font-bold">{label}</span>
+              <span className="mini">{isDone ? '✓' : '+'}</span>
+            </button>
+          );
+        })}
+      </div>
+      <button className="ghost mt-2 w-full" onClick={() => openSheet({ kind: 'event', type: 'note' })}>＋ Другая процедура или заметка</button>
+      {done.length > 0 && <div className="mini mt-2">Сегодня записей ухода: {done.length}. Повторные отметки тоже сохраняются.</div>}
+    </div>
+  );
+}
+
 function DailyTip() {
   const { profile, setTab } = useApp();
   const age = ageInfo(profile.birth);
@@ -416,6 +460,7 @@ export default function Home() {
       <QuickActions />
       <Status />
       <Today />
+      <CareRoutines />
       <SoundBanner />
       <DailyTip />
       <div className="card">
