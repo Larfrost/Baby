@@ -28,7 +28,7 @@ function defaultState(): AppState {
     currentProfileId: p.id,
     events: [],
     active: {},
-    settings: { theme: 'auto', feedInterval: 3, reminders: false, quietHoursStart: '22:00', quietHoursEnd: '07:00', onboarded: false },
+    settings: { theme: 'auto', feedInterval: 3, reminders: false, quietHoursStart: '22:00', quietHoursEnd: '07:00', careActivities: ['Прогулка', 'Купание', 'Выкладывание на живот', 'Массаж', 'Витамин D', 'Гигиена'], onboarded: false },
     last: { bottleAmount: 120, pumpAmount: 60, breastSide: 'L', diaper: 'wet' },
     notified: {},
     milestones: {},
