@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useApp, useNow } from '../lib/store';
 import {
   HOUR,
@@ -348,45 +348,63 @@ function Today() {
   );
 }
 
-const CARE_ACTIVITIES = [
-  ['🚶', 'Прогулка'],
-  ['🛁', 'Купание'],
-  ['🤸', 'Выкладывание на живот'],
-  ['💆', 'Массаж'],
-  ['☀️', 'Витамин D'],
-  ['🧼', 'Гигиена'],
-] as const;
+const DEFAULT_CARE_ACTIVITIES = ['Прогулка', 'Купание', 'Выкладывание на живот', 'Массаж', 'Витамин D', 'Гигиена'];
+const CARE_ICONS: Record<string, string> = { Прогулка: '🚶', Купание: '🛁', 'Выкладывание на живот': '🤸', Массаж: '💆', 'Витамин D': '☀️', Гигиена: '🧼' };
 
 function CareRoutines() {
-  const { events, addEvent, openSheet, showToast } = useApp();
+  const { events, addEvent, openSheet, showToast, state, setSettings } = useApp();
+  const [draft, setDraft] = useState('');
   const now = useNow(30000);
   const day = startOfDay(now);
+  const activities = state.settings.careActivities || DEFAULT_CARE_ACTIVITIES;
   const done = events.filter((e) => e.type === 'note' && e.text?.startsWith('Уход · ') && e.start >= day && e.start < day + 86400000);
   const completed = new Set(done.map((e) => e.text?.slice('Уход · '.length)));
   const log = (label: string) => {
     addEvent({ type: 'note', start: Date.now(), text: 'Уход · ' + label });
     showToast('Записано: ' + label);
   };
+  const addActivity = () => {
+    const label = draft.trim();
+    if (!label) return;
+    if (activities.some((x) => x.toLocaleLowerCase() === label.toLocaleLowerCase())) {
+      showToast('Такая процедура уже есть');
+      return;
+    }
+    setSettings({ careActivities: [...activities, label] });
+    setDraft('');
+    showToast('Процедура добавлена');
+  };
+  const removeActivity = (label: string) => {
+    if (DEFAULT_CARE_ACTIVITIES.includes(label)) return;
+    setSettings({ careActivities: activities.filter((x) => x !== label) });
+  };
   return (
     <div className="card">
       <div className="flex items-center justify-between gap-2">
         <div className="title !mb-0">Ежедневный уход</div>
-        <span className="chip on !py-1">{completed.size}/{CARE_ACTIVITIES.length}</span>
+        <span className="chip on !py-1">{completed.size}/{activities.length}</span>
       </div>
-      <div className="mini mt-1">Отмечайте прогулки и небольшие ритуалы — записи сохраняются в общей ленте.</div>
+      <div className="mini mt-1">Настройте свои процедуры и отмечайте выполненное — записи сохраняются в общей ленте.</div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        {CARE_ACTIVITIES.map(([icon, label]) => {
+        {activities.map((label) => {
           const isDone = completed.has(label);
           return (
-            <button key={label} className={isDone ? 'ghost text-left' : 'event text-left'} onClick={() => log(label)} style={isDone ? { background: 'color-mix(in srgb, var(--ok) 10%, var(--card))' } : undefined}>
-              <span className="text-xl">{icon}</span>
-              <span className="min-w-0 flex-1 text-[13px] font-bold">{label}</span>
-              <span className="mini">{isDone ? '✓' : '+'}</span>
-            </button>
+            <div key={label} className="min-w-0 rounded-xl" style={{ background: isDone ? 'color-mix(in srgb, var(--ok) 10%, var(--card))' : 'var(--soft)' }}>
+              <button className="flex min-h-11 w-full items-center gap-2 px-2.5 py-2 text-left" onClick={() => log(label)}>
+                <span className="text-xl">{CARE_ICONS[label] || '⭐'}</span>
+                <span className="min-w-0 flex-1 text-[13px] font-bold">{label}</span>
+                <span className="mini">{isDone ? '✓' : '+'}</span>
+              </button>
+              {!DEFAULT_CARE_ACTIVITIES.includes(label) && <button className="px-2.5 pb-2 text-[11px] font-bold" style={{ color: 'var(--danger)' }} onClick={() => removeActivity(label)}>Удалить свою процедуру</button>}
+            </div>
           );
         })}
       </div>
-      <button className="ghost mt-2 w-full" onClick={() => openSheet({ kind: 'event', type: 'note' })}>＋ Другая процедура или заметка</button>
+      <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); addActivity(); }}>
+        <input className="min-w-0 flex-1" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Своя процедура, например «Прогулка с коляской»" maxLength={32} />
+        <button className="primary !w-auto !px-4" type="submit" disabled={!draft.trim()}>Добавить</button>
+      </form>
+      <button className="ghost mt-2 w-full" onClick={() => openSheet({ kind: 'event', type: 'note' })}>＋ Другая заметка</button>
       {done.length > 0 && <div className="mini mt-2">Сегодня записей ухода: {done.length}. Повторные отметки тоже сохраняются.</div>}
     </div>
   );

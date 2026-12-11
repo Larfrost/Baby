@@ -79,6 +79,7 @@ export interface Settings {
   reminders: boolean;
   quietHoursStart: string;
   quietHoursEnd: string;
+  careActivities: string[];
   onboarded: boolean;
 }
 
