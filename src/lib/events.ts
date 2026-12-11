@@ -50,7 +50,7 @@ export function eventTitle(e: BabyEvent) {
     case 'bottle':
       return 'Бутылочка' + (e.amountMl ? ' · ' + e.amountMl + ' мл' : '') + (e.milkType && e.milkType !== 'formula' ? ' · ' + MILK_LABEL[e.milkType] : '');
     case 'solids':
-      return 'Прикорм' + (e.food ? ' · ' + e.food : '') + (e.amount ? ' · ' + e.amount + ' г' : '') + (e.firstTime ? ' 🌟' : '');
+      return 'Прикорм' + (e.food ? ' · ' + e.food : '') + (e.amount ? ' · ' + e.amount + ' г' : '') + (e.firstTime ? ' 🌟' : '') + (e.reaction && e.reaction !== 'none' ? ' ⚠️' : '');
     case 'sleep':
       return (isNightSleep(e) ? 'Ночной сон' : 'Сон') + (eventDuration(e) ? ' · ' + fmtDur(eventDuration(e)) : '');
     case 'diaper':
