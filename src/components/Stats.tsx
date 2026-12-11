@@ -59,6 +59,9 @@ export default function Stats() {
   const typicalFeedGap = sortedIntervals.length
     ? sortedIntervals[Math.floor(sortedIntervals.length / 2)]
     : null;
+  const sleepEvents = events.filter((e) => e.type === 'sleep' && e.end && e.start >= from && e.start < today + DAY).sort((a, b) => a.start - b.start);
+  const wakeWindows = sleepEvents.slice(1).map((e, i) => e.start - (sleepEvents[i].end || sleepEvents[i].start)).filter((v) => v > 0 && v <= 18 * 3600000).sort((a, b) => a - b);
+  const typicalWakeWindow = wakeWindows.length ? wakeWindows[Math.floor(wakeWindows.length / 2)] : null;
   const hours = Array(24).fill(0) as number[];
   events.forEach((e) => {
     if ((e.type === 'bottle' || e.type === 'nursing' || e.type === 'solids') && e.start >= from && e.start < today + DAY) hours[new Date(e.start).getHours()]++;
@@ -76,8 +79,9 @@ export default function Stats() {
           <div className="grid grid-cols-2 gap-2.5">
             <div className="stat"><div className="l">🍼 Типичный интервал между кормлениями</div><div className="v">{fmtDur(typicalFeedGap)}</div></div>
             <div className="stat"><div className="l">📅 Записей о кормлении</div><div className="v">{feedTimes.length}</div></div>
+            {typicalWakeWindow !== null && <div className="stat col-span-2"><div className="l">🌤️ Типичное время бодрствования между снами</div><div className="v">{fmtDur(typicalWakeWindow)}</div></div>}
           </div>
-          <div className="mini mt-2">Интервал рассчитан по медиане записей за выбранный период и отражает только внесённые данные.</div>
+          <div className="mini mt-2">Интервалы рассчитаны по медиане записей за выбранный период и отражают только внесённые данные. Это наблюдение за ритмом, а не рекомендация по режиму.</div>
         </div>}
         {previousHasData && <div className="card">
           <div className="title">Изменения относительно предыдущих {range} дней</div>
