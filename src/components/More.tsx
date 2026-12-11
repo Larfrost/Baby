@@ -144,7 +144,18 @@ export default function More() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
-  const shareHandoff = async () => {\n    const text = buildHandoff(profile.name, events, active);\n    try {\n      if (navigator.share) { await navigator.share({ title: 'Передача ухода', text }); return; }\n      await navigator.clipboard.writeText(text);\n      showToast('Сводка для близкого скопирована');\n    } catch {\n      showToast('Не удалось поделиться сводкой');\n    }\n  };\n\n  const exportJson = () => {
+  const shareHandoff = async () => {
+    const text = buildHandoff(profile.name, events, active);
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Передача ухода', text }); return; }
+      await navigator.clipboard.writeText(text);
+      showToast('Сводка для близкого скопирована');
+    } catch {
+      showToast('Не удалось поделиться сводкой');
+    }
+  };
+
+  const exportJson = () => {
     download(JSON.stringify(state, null, 2), `baby-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
     showToast('Резервная копия сохранена');
   };
