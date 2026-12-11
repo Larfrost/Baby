@@ -28,7 +28,7 @@ function defaultState(): AppState {
     currentProfileId: p.id,
     events: [],
     active: {},
-    settings: { theme: 'auto', feedInterval: 3, reminders: false, onboarded: false },
+    settings: { theme: 'auto', feedInterval: 3, reminders: false, quietHoursStart: '22:00', quietHoursEnd: '07:00', onboarded: false },
     last: { bottleAmount: 120, pumpAmount: 60, breastSide: 'L', diaper: 'wet' },
     notified: {},
     milestones: {},
@@ -458,6 +458,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const due = last.start + state.settings.feedInterval * HOUR;
       if (Date.now() < due) return;
       if (state.notified[pid] === last.id) return;
+      const [quietStartH, quietStartM] = (state.settings.quietHoursStart || '22:00').split(':').map(Number);
+      const [quietEndH, quietEndM] = (state.settings.quietHoursEnd || '07:00').split(':').map(Number);
+      const now = new Date();
+      const minute = now.getHours() * 60 + now.getMinutes();
+      const quietStart = quietStartH * 60 + quietStartM;
+      const quietEnd = quietEndH * 60 + quietEndM;
+      const quiet = quietStart !== quietEnd && (quietStart < quietEnd
+        ? minute >= quietStart && minute < quietEnd
+        : minute >= quietStart || minute < quietEnd);
+      if (quiet) return;
       markNotified(last.id);
       showToast('⏰ Пора кормить');
       vibrate([200, 100, 200]);
@@ -473,7 +483,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     tick();
     const id = setInterval(tick, 30000);
     return () => clearInterval(id);
-  }, [state.settings.reminders, state.settings.feedInterval, state.notified, events, active.nursing, pid, markNotified, showToast]);
+  }, [state.settings.reminders, state.settings.feedInterval, state.settings.quietHoursStart, state.settings.quietHoursEnd, state.notified, events, active.nursing, pid, markNotified, showToast]);
 
   // онбординг
   useEffect(() => {
