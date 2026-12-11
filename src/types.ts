@@ -30,6 +30,9 @@ export interface BabyEvent {
   amountMl?: number | '';
   milkType?: MilkType;
   food?: string;
+  allergens?: string[];
+  reaction?: 'none' | 'mild' | 'urgent';
+  reactionDetails?: string;
   amount?: number | '';
   firstTime?: boolean;
   kind?: DiaperKind;
