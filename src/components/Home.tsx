@@ -13,6 +13,7 @@ import {
 } from '../lib/time';
 import { eventTitle, isFeed, summarize } from '../lib/events';
 import { bandForAge } from '../data/content';
+import { normForMonths } from '../data/sleep';
 import { Ring } from './ui';
 import DayStrip from './DayStrip';
 import EventRow from './EventRow';
