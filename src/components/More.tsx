@@ -251,6 +251,18 @@ export default function More() {
           <span className="font-extrabold" style={{ color: 'var(--primary)' }}>каждые {state.settings.feedInterval} ч</span>
         </div>
         <input type="range" min={1} max={6} step={0.5} value={state.settings.feedInterval} onChange={(e) => setSettings({ feedInterval: Number(e.target.value) })} />
+        <div className="mt-4">
+          <div className="font-bold">Тихие часы</div>
+          <div className="mini mt-1">В это время напоминания не беспокоят. Если интервал кормления истёк, напоминание появится после окончания тихих часов.</div>
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <label className="mini">Начало
+              <input className="mt-1" type="time" value={state.settings.quietHoursStart || '22:00'} onChange={(e) => setSettings({ quietHoursStart: e.target.value })} />
+            </label>
+            <label className="mini">Окончание
+              <input className="mt-1" type="time" value={state.settings.quietHoursEnd || '07:00'} onChange={(e) => setSettings({ quietHoursEnd: e.target.value })} />
+            </label>
+          </div>
+        </div>
       </div>
 
       <div className="card">
