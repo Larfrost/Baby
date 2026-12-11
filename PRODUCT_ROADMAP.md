@@ -35,7 +35,7 @@ A calm, mobile-first family hub for a child's daily care. The app should make lo
 - [x] Personal feeding-interval and sleep-trend comparisons; continue expanding chart insights.
 
 ### P2 — smart, age-aware assistance
-- Sleep windows based on age plus actual logged sleep; show confidence and explain why.
+- [x] Sleep windows based on age plus actual logged sleep; show an expected wake-up range and explain uncertainty.
 - Feeding interval estimates based on history, never as medical instruction.
 - [x] Median feeding interval from logged history; usual bedtime and wake-window patterns remain planned.
 - [x] First-food and allergen introduction log with date, amount and structured reaction notes; follow-up reminder remains planned.
