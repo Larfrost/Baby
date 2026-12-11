@@ -407,16 +407,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const importData = useCallback((json: unknown) => {
-    if (!json || typeof json !== 'object') return false;
+    if (!json || typeof json !== 'object' || Array.isArray(json)) return false;
     const d = json as Partial<AppState>;
-    const validProfiles = Array.isArray(d.profiles) && d.profiles.length > 0 && d.profiles.every(
-      (p) => p && typeof p.id === 'string' && typeof p.name === 'string',
-    );
-    const validEvents = Array.isArray(d.events) && d.events.every(
-      (e) => e && typeof e.id === 'string' && typeof e.profileId === 'string' &&
-        typeof e.type === 'string' && typeof e.start === 'number' && Number.isFinite(e.start),
-    );
+    const eventTypes = new Set(['nursing', 'bottle', 'solids', 'sleep', 'diaper', 'pumping', 'temp', 'med', 'growth', 'note']);
+    const profileIds = new Set<string>();
+    const now = Date.now();
+    const validProfiles = Array.isArray(d.profiles) && d.profiles.length > 0 && d.profiles.length <= 20 &&
+      d.profiles.every((p) => {
+        if (!p || typeof p.id !== 'string' || !p.id.trim() || typeof p.name !== 'string' ||
+          p.name.length > 80 || typeof p.birth !== 'string' || typeof p.gender !== 'string' ||
+          !['unknown', 'girl', 'boy'].includes(p.gender) || typeof p.color !== 'string' ||
+          typeof p.created !== 'number' || !Number.isFinite(p.created)) return false;
+        if (profileIds.has(p.id)) return false;
+        profileIds.add(p.id);
+        return true;
+      });
+    const eventIds = new Set<string>();
+    const validEvents = Array.isArray(d.events) && d.events.length <= 100000 && d.events.every((e) => {
+      if (!e || typeof e.id !== 'string' || !e.id.trim() || eventIds.has(e.id) ||
+        typeof e.profileId !== 'string' || !profileIds.has(e.profileId) ||
+        typeof e.type !== 'string' || !eventTypes.has(e.type) ||
+        typeof e.start !== 'number' || !Number.isFinite(e.start) || e.start < 0 || e.start > now + 366 * 86400000) return false;
+      if (e.end !== undefined && (typeof e.end !== 'number' || !Number.isFinite(e.end) || e.end < e.start || e.end > now + 366 * 86400000)) return false;
+      if (e.note !== undefined && typeof e.note !== 'string') return false;
+      eventIds.add(e.id);
+      return true;
+    });
     if (d.version !== 3 || !validProfiles || !validEvents) return false;
+    if (d.currentProfileId !== undefined && !profileIds.has(d.currentProfileId)) return false;
     try {
       const s = normalize(d);
       s.settings.onboarded = true;
