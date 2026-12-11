@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { cn } from '../utils/cn';
 import GrowthTab from './GrowthTab';
 import SleepPlanTab from './SleepPlanTab';
-import { FoodsTab, IdeasTab, MilestonesTab, VaccinesTab } from './DevTabs';
+import { FoodsTab, IdeasTab, MemoriesTab, MilestonesTab, VaccinesTab } from './DevTabs';
 
 const TABS = [
   ['sleep', '😴 Режим сна'],
   ['growth', '📈 Рост'],
   ['miles', '🏅 Вехи'],
+  ['memory', '📸 Дневник'],
   ['vacc', '💉 Прививки'],
   ['foods', '🥣 Прикорм'],
   ['ideas', '🎈 Идеи'],
@@ -28,6 +29,7 @@ export default function Grow() {
       {t === 'sleep' && <SleepPlanTab />}
       {t === 'growth' && <GrowthTab />}
       {t === 'miles' && <MilestonesTab />}
+      {t === 'memory' && <MemoriesTab />}
       {t === 'vacc' && <VaccinesTab />}
       {t === 'foods' && <FoodsTab />}
       {t === 'ideas' && <IdeasTab />}
