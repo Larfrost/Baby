@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../lib/store';
 import { DAY, ageInfo, fmtDate, fmtDateShort, startOfDay } from '../lib/time';
 import { AGE_BANDS, AREA_META, FIRST_FOODS, MILESTONES, VACCINES, bandForAge } from '../data/content';
@@ -295,6 +295,146 @@ export function IdeasTab() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+type MemoryEntry = { id: string; profileId: string; createdAt: number; title: string; note: string; photo?: Blob };
+
+function openMemoryDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('baby-memory-journal', 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('memories')) db.createObjectStore('memories', { keyPath: 'id' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function getMemories(profileId: string): Promise<MemoryEntry[]> {
+  const db = await openMemoryDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('memories', 'readonly').objectStore('memories').getAll();
+    request.onsuccess = () => resolve((request.result as MemoryEntry[]).filter((x) => x.profileId === profileId).sort((a, b) => b.createdAt - a.createdAt));
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function putMemory(entry: MemoryEntry): Promise<void> {
+  const db = await openMemoryDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('memories', 'readwrite');
+    tx.objectStore('memories').put(entry);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function removeMemory(id: string): Promise<void> {
+  const db = await openMemoryDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('memories', 'readwrite');
+    tx.objectStore('memories').delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function compressMemoryPhoto(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Не удалось обработать фото');
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Не удалось сжать фото')), 'image/jpeg', 0.76));
+}
+
+export function MemoriesTab() {
+  const { profile, showToast } = useApp();
+  const [memories, setMemories] = useState<MemoryEntry[]>([]);
+  const [title, setTitle] = useState('');
+  const [note, setNote] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+
+  const refresh = async () => {
+    try { setMemories(await getMemories(profile.id)); }
+    catch { showToast('Не удалось открыть дневник на этом устройстве'); }
+  };
+
+  useEffect(() => { void refresh(); }, [profile.id]);
+  useEffect(() => {
+    const urls: Record<string, string> = {};
+    memories.forEach((m) => { if (m.photo) urls[m.id] = URL.createObjectURL(m.photo); });
+    setPhotoUrls(urls);
+    return () => Object.values(urls).forEach((url) => URL.revokeObjectURL(url));
+  }, [memories]);
+
+  const save = async () => {
+    if (!title.trim()) { showToast('Добавьте название момента'); return; }
+    setBusy(true);
+    try {
+      const photoBlob = photo ? await compressMemoryPhoto(photo) : undefined;
+      await putMemory({ id: 'memory-' + Date.now(), profileId: profile.id, createdAt: Date.now(), title: title.trim(), note: note.trim(), photo: photoBlob });
+      setTitle('');
+      setNote('');
+      setPhoto(null);
+      const input = document.getElementById('memory-photo-input') as HTMLInputElement | null;
+      if (input) input.value = '';
+      await refresh();
+      showToast('Момент сохранён ❤️');
+    } catch {
+      showToast('Не удалось сохранить. Проверьте свободное место на устройстве.');
+    } finally { setBusy(false); }
+  };
+
+  const remove = async (id: string) => {
+    if (!confirm('Удалить этот памятный момент?')) return;
+    try { await removeMemory(id); await refresh(); showToast('Момент удалён'); }
+    catch { showToast('Не удалось удалить момент'); }
+  };
+
+  return (
+    <div>
+      <div className="card">
+        <div className="title">Новый памятный момент</div>
+        <div className="mini mb-3">Фото и заметки хранятся локально на этом устройстве и привязаны к профилю ребёнка.</div>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Например: первая улыбка" maxLength={60} />
+        <textarea className="mt-2" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Что хочется запомнить?" rows={3} />
+        <label className="mt-3 block text-sm font-bold" htmlFor="memory-photo-input">📷 Добавить фото (необязательно)</label>
+        <input id="memory-photo-input" className="mt-1" type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
+        {photo && <div className="mini mt-1">Выбрано: {photo.name}</div>}
+        <button className="primary mt-3 w-full" disabled={busy || !title.trim()} onClick={() => void save()}>{busy ? 'Сохраняем…' : 'Сохранить момент'}</button>
+      </div>
+      <div className="card">
+        <div className="title">История {profile.name}</div>
+        {memories.length === 0 ? <div className="empty">Пока нет памятных моментов. Сохраните первое воспоминание ✨</div> : (
+          <div className="grid gap-3">
+            {memories.map((m) => (
+              <article key={m.id} className="rounded-2xl p-3" style={{ background: 'var(--soft)' }}>
+                {photoUrls[m.id] && <img src={photoUrls[m.id]} alt={m.title} className="mb-3 max-h-64 w-full rounded-xl object-cover" />}
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-extrabold">{m.title}</div>
+                    <div className="mini">{new Date(m.createdAt).toLocaleDateString('ru-RU')}</div>
+                    {m.note && <p className="mt-2 whitespace-pre-wrap text-sm">{m.note}</p>}
+                  </div>
+                  <button className="ghost" onClick={() => void remove(m.id)} aria-label="Удалить момент">🗑️</button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="hint px-1 text-[11px]">Важно: дневник пока хранится только в браузере этого устройства. Он не синхронизируется между родителями и не входит в JSON-резервную копию.</div>
     </div>
   );
 }
