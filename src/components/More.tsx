@@ -33,7 +33,9 @@ export function buildReport(
   const temps = rel.filter((e) => e.type === 'temp');
   const meds = rel.filter((e) => e.type === 'med');
   const growth = rel.filter((e) => e.type === 'growth').slice(0, 3);
-  const solids = [...new Set(rel.filter((e) => e.type === 'solids' && e.food).map((e) => e.food))];
+  const solidEvents = rel.filter((e) => e.type === 'solids' && e.food);
+  const solids = [...new Set(solidEvents.map((e) => e.food))];
+  const reactions = solidEvents.filter((e) => e.reaction && e.reaction !== 'none');
   if (temps.length) {
     lines.push('');
     lines.push('ТЕМПЕРАТУРА');
@@ -47,6 +49,11 @@ export function buildReport(
   if (solids.length) {
     lines.push('');
     lines.push('ПРИКОРМ: ' + solids.join(', '));
+  }
+  if (reactions.length) {
+    lines.push('');
+    lines.push('НАБЛЮДАЕМЫЕ РЕАКЦИИ НА ПРОДУКТЫ');
+    reactions.forEach((e) => lines.push(`• ${fmtDate(e.start)} ${e.food || ''} — ${e.reactionDetails || 'отмечена реакция'}`));
   }
   if (growth.length) {
     lines.push('');
