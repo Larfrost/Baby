@@ -20,9 +20,9 @@ A calm, mobile-first family hub for a child's daily care. The app should make lo
 ### P0 — trust and reliability
 - Rolling local backup and recovery after malformed storage.
 - Clear warning when storage cannot be saved; never silently imply data is safe.
-- Validate imports before replacing current data; offer a backup before restore.
+- [x] Validate imports before replacing current data; retain the previous valid local snapshot.
 - Correct date boundaries and split long timers across calendar days.
-- Automated build/type-check on pull requests.
+- [x] Automated build/type-check on pull requests.
 - Verify export/import round-trip and timer lifecycle on mobile.
 
 ### P1 — premium-quality daily experience
@@ -30,17 +30,17 @@ A calm, mobile-first family hub for a child's daily care. The app should make lo
 - Better timeline filters, search, editing and undo.
 - Daily care summary with completed routines and last/next activity.
 - Custom activities and reusable routines (bath, tummy time, walk, medicine, vitamin, etc.).
-- Reminders with quiet hours and per-activity controls.
-- CSV export alongside JSON backup and a printable doctor report.
-- More useful charts: rolling averages, comparisons between periods, growth history.
+- [x] Feeding reminders with configurable quiet hours; per-activity controls remain planned.
+- [x] CSV export alongside JSON backup and a shareable doctor report.
+- [x] Personal feeding-interval and sleep-trend comparisons; continue expanding chart insights.
 
 ### P2 — smart, age-aware assistance
 - Sleep windows based on age plus actual logged sleep; show confidence and explain why.
 - Feeding interval estimates based on history, never as medical instruction.
-- Pattern summaries such as usual bedtime, average wake windows and feeding intervals.
-- First-food and allergen introduction log with date, amount, reaction notes and follow-up reminder.
+- [x] Median feeding interval from logged history; usual bedtime and wake-window patterns remain planned.
+- [x] First-food and allergen introduction log with date, amount and structured reaction notes; follow-up reminder remains planned.
 - Milestone journal with photos and notes.
-- Caregiver hand-off summary: last feed, last sleep, diaper, medication and next planned task.
+- [x] Caregiver hand-off summary for recent feeds, sleep, diapers, health entries and active timers; next-task planning remains planned.
 - AI-assisted natural-language logging only after a secure backend and privacy controls exist.
 
 ### P3 — family sync and platform
