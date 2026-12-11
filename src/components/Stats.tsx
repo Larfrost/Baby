@@ -55,14 +55,14 @@ export default function Stats() {
   }, [events, range, today]);
 
   const label = (d: number) => (range <= 7 ? new Date(d).toLocaleDateString('ru-RU', { weekday: 'short' }) : String(new Date(d).getDate()));
-  const withData = days.filter((x) => x.s.feeds || x.s.sleepMs || x.s.diapers);
-  const n = Math.max(1, withData.length);
-  const avg = (f: (s: (typeof days)[0]['s']) => number) => withData.reduce((a, x) => a + f(x.s), 0) / n;
+  // Среднее по полному выбранному периоду, включая дни без записей.
+  const n = Math.max(1, days.length);
+  const avg = (f: (s: (typeof days)[0]['s']) => number) => days.reduce((a, x) => a + f(x.s), 0) / n;
 
   // самый частый час кормлений
   const hours = Array(24).fill(0);
   events.forEach((e) => {
-    if ((e.type === 'bottle' || e.type === 'nursing' || e.type === 'solids') && e.start >= today - range * DAY) hours[new Date(e.start).getHours()]++;
+    if ((e.type === 'bottle' || e.type === 'nursing' || e.type === 'solids') && e.start >= today - (range - 1) * DAY && e.start < today + DAY) hours[new Date(e.start).getHours()]++;
   });
   const maxH = Math.max(...hours);
 
