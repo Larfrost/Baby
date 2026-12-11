@@ -407,16 +407,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const importData = useCallback((json: unknown) => {
+    if (!json || typeof json !== 'object') return false;
+    const d = json as Partial<AppState>;
+    const validProfiles = Array.isArray(d.profiles) && d.profiles.length > 0 && d.profiles.every(
+      (p) => p && typeof p.id === 'string' && typeof p.name === 'string',
+    );
+    const validEvents = Array.isArray(d.events) && d.events.every(
+      (e) => e && typeof e.id === 'string' && typeof e.profileId === 'string' &&
+        typeof e.type === 'string' && typeof e.start === 'number' && Number.isFinite(e.start),
+    );
+    if (d.version !== 3 || !validProfiles || !validEvents) return false;
     try {
-      const d = json as Partial<AppState> & { baby?: { name?: string; birth?: string }; events?: unknown[] };
-      if (!d || typeof d !== 'object') return false;
-      if (Array.isArray(d.profiles) || d.version === 3) {
-        const s = normalize(d);
-        s.settings.onboarded = true;
-        setState(s);
-        return true;
-      }
-      return false;
+      const s = normalize(d);
+      s.settings.onboarded = true;
+      setState(s);
+      return true;
     } catch {
       return false;
     }
