@@ -6,6 +6,8 @@ import type { MilkType, Side } from '../types';
 import { QUICK_FOODS } from '../data/content';
 import { cn } from '../utils/cn';
 
+const ALLERGENS = ['Молоко', 'Яйцо', 'Арахис', 'Орехи', 'Рыба', 'Пшеница', 'Соя', 'Кунжут'] as const;
+
 export function FeedSheet({ mode: initMode, food: initFood }: { mode?: 'nursing' | 'bottle' | 'solids'; food?: string }) {
   const { closeSheet, startNursing, state, addEvent, setLast, showToast, openSheet, events } = useApp();
   const [mode, setMode] = useState<'nursing' | 'bottle' | 'solids'>(initMode || (initFood ? 'solids' : 'nursing'));
@@ -16,6 +18,9 @@ export function FeedSheet({ mode: initMode, food: initFood }: { mode?: 'nursing'
   const [grams, setGrams] = useState<number | ''>('');
   const [firstTime, setFirstTime] = useState(false);
   const [note, setNote] = useState('');
+  const [allergens, setAllergens] = useState<string[]>([]);
+  const [reaction, setReaction] = useState<'none' | 'mild' | 'urgent'>('none');
+  const [reactionDetails, setReactionDetails] = useState('');
 
   const tried = new Set(events.filter((e) => e.type === 'solids' && e.food).map((e) => (e.food || '').toLowerCase()));
   const isNew = food.trim() && !tried.has(food.trim().toLowerCase());
@@ -29,7 +34,7 @@ export function FeedSheet({ mode: initMode, food: initFood }: { mode?: 'nursing'
   };
   const saveSolids = () => {
     const start = fromLocalInput(when) || Date.now();
-    addEvent({ type: 'solids', start, food: food.trim(), amount: Number(grams) || '', firstTime: firstTime || !!isNew, note });
+    addEvent({ type: 'solids', start, food: food.trim(), amount: Number(grams) || '', firstTime: firstTime || !!isNew, allergens, reaction, reactionDetails: reactionDetails.trim(), note });
     closeSheet();
     showToast(isNew && food.trim() ? `🌟 Новый продукт: ${food.trim()}` : 'Прикорм записан');
   };
@@ -137,8 +142,23 @@ export function FeedSheet({ mode: initMode, food: initFood }: { mode?: 'nursing'
           <Field label="Время">
             <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
           </Field>
-          <Field label="Реакция / заметка">
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Понравилось, сыпи нет…" />
+          <div className="mt-4">
+            <div className="font-bold text-sm">Аллергены в составе</div>
+            <div className="mini mt-1">Отметьте ингредиенты, которые есть в продукте. Это журнал наблюдений, не оценка риска.</div>
+            <div className="wrapchips mt-2">
+              {ALLERGENS.map((item) => (
+                <button key={item} type="button" className={cn('chip', allergens.includes(item) && 'on')} onClick={() => setAllergens((prev) => prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item])}>{item}</button>
+              ))}
+            </div>
+          </div>
+          <Field label="Наблюдаемая реакция">
+            <Seg value={reaction} onChange={setReaction} options={[['none', 'Не заметили'], ['mild', 'Есть симптомы'], ['urgent', 'Сильная реакция']]} />
+          </Field>
+          {reaction !== 'none' && <Field label="Что заметили и когда">
+            <input value={reactionDetails} onChange={(e) => setReactionDetails(e.target.value)} placeholder="Например: покраснение кожи через час" />
+          </Field>}
+          <Field label="Дополнительная заметка">
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Аппетит, консистенция…" />
           </Field>
           <button className="primary mt-4" onClick={saveSolids}>
             Сохранить

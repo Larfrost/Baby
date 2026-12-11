@@ -169,7 +169,7 @@ export function VaccinesTab() {
 export function FoodsTab() {
   const { events, openSheet } = useApp();
   const foods = useMemo(() => {
-    const map = new Map<string, { name: string; count: number; first: number; note?: string }>();
+    const map = new Map<string, { name: string; count: number; first: number; note?: string; allergens: Set<string>; reactions: string[] }>();
     events
       .slice()
       .reverse()
@@ -180,7 +180,9 @@ export function FoodsTab() {
         if (cur) {
           cur.count++;
           if (e.note) cur.note = e.note;
-        } else map.set(k, { name: e.food.trim(), count: 1, first: e.start, note: e.note });
+          (e.allergens || []).forEach((a) => cur.allergens.add(a));
+          if (e.reaction && e.reaction !== 'none') cur.reactions.push(e.reactionDetails || 'Есть отмеченная реакция');
+        } else map.set(k, { name: e.food.trim(), count: 1, first: e.start, note: e.note, allergens: new Set(e.allergens || []), reactions: e.reaction && e.reaction !== 'none' ? [e.reactionDetails || 'Есть отмеченная реакция'] : [] });
       });
     return [...map.values()].sort((a, b) => b.first - a.first);
   }, [events]);
@@ -212,6 +214,8 @@ export function FoodsTab() {
                   впервые {fmtDate(f.first)}
                   {f.note ? ' · ' + f.note : ''}
                 </span>
+                {f.allergens.size > 0 && <span className="mini mt-1 block">Аллергены: {[...f.allergens].join(', ')}</span>}
+                {f.reactions.length > 0 && <span className="mini mt-1 block" style={{ color: 'var(--danger)' }}>⚠️ Реакции: {f.reactions.join('; ')}</span>}
               </span>
               <span className="chip !py-1">×{f.count}</span>
             </div>

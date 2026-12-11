@@ -50,7 +50,7 @@ export function eventTitle(e: BabyEvent) {
     case 'bottle':
       return 'Бутылочка' + (e.amountMl ? ' · ' + e.amountMl + ' мл' : '') + (e.milkType && e.milkType !== 'formula' ? ' · ' + MILK_LABEL[e.milkType] : '');
     case 'solids':
-      return 'Прикорм' + (e.food ? ' · ' + e.food : '') + (e.amount ? ' · ' + e.amount + ' г' : '') + (e.firstTime ? ' 🌟' : '');
+      return 'Прикорм' + (e.food ? ' · ' + e.food : '') + (e.amount ? ' · ' + e.amount + ' г' : '') + (e.firstTime ? ' 🌟' : '') + (e.reaction && e.reaction !== 'none' ? ' ⚠️' : '');
     case 'sleep':
       return (isNightSleep(e) ? 'Ночной сон' : 'Сон') + (eventDuration(e) ? ' · ' + fmtDur(eventDuration(e)) : '');
     case 'diaper':
@@ -117,9 +117,19 @@ export function summarize(events: BabyEvent[], day: number): DaySummary {
       }
       continue;
     }
+    if (e.type === 'nursing') {
+      // Кормление считается в день начала, но длительность сегментов распределяется по календарным дням.
+      if (e.start >= day && e.start < day + DAY) s.feeds++;
+      const segments = e.segments?.length ? e.segments : [{ side: 'L' as const, start: e.start, end: e.end }];
+      for (const segment of segments) {
+        const from = Math.max(segment.start, day);
+        const to = Math.min(segment.end || segment.start, day + DAY);
+        if (to > from) s.nursingMs += to - from;
+      }
+      continue;
+    }
     if (e.start < day || e.start >= day + DAY) continue;
     if (isFeed(e)) s.feeds++;
-    if (e.type === 'nursing') s.nursingMs += eventDuration(e);
     if (e.type === 'bottle') s.bottleMl += Number(e.amountMl) || 0;
     if (e.type === 'solids') s.solids++;
     if (e.type === 'diaper') {

@@ -14,6 +14,7 @@ import type {
 import { HOUR, fmtDur, uid, vibrate } from './time';
 
 const KEY = 'baby-tracker-v3';
+const BACKUP_KEY = 'baby-tracker-v3-backup';
 export const COLORS = ['#7c6cf0', '#ff7fa2', '#5b8def', '#2ec4b6', '#f2b24a', '#ff7a59'];
 
 function defaultProfile(): Profile {
@@ -27,7 +28,7 @@ function defaultState(): AppState {
     currentProfileId: p.id,
     events: [],
     active: {},
-    settings: { theme: 'auto', feedInterval: 3, reminders: false, onboarded: false },
+    settings: { theme: 'auto', feedInterval: 3, reminders: false, quietHoursStart: '22:00', quietHoursEnd: '07:00', onboarded: false },
     last: { bottleAmount: 120, pumpAmount: 60, breastSide: 'L', diaper: 'wet' },
     notified: {},
     milestones: {},
@@ -50,17 +51,29 @@ function normalize(raw: Partial<AppState>): AppState {
   return s;
 }
 function load(): AppState {
+  const parseState = (raw: string | null): AppState | null => {
+    if (!raw) return null;
+    try {
+      const d = JSON.parse(raw);
+      if (!d || typeof d !== 'object') return null;
+      // существующие пользователи считаются прошедшими онбординг
+      const s = normalize(d);
+      if (d.events && d.events.length && d.settings && d.settings.onboarded === undefined) s.settings.onboarded = true;
+      return s;
+    } catch {
+      return null;
+    }
+  };
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return defaultState();
-    const d = JSON.parse(raw);
-    // существующие пользователи считаются прошедшими онбординг
-    const s = normalize(d);
-    if (d && d.events && d.events.length && d.settings && d.settings.onboarded === undefined) s.settings.onboarded = true;
-    return s;
+    const primary = parseState(localStorage.getItem(KEY));
+    if (primary) return primary;
+    // Если основное хранилище повреждено, пробуем последнюю резервную копию.
+    const backup = parseState(localStorage.getItem(BACKUP_KEY));
+    if (backup) return backup;
   } catch {
-    return defaultState();
+    // Браузер может запретить доступ к localStorage.
   }
+  return defaultState();
 }
 
 export interface ToastState {
@@ -135,9 +148,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      const next = JSON.stringify(state);
+      const previous = localStorage.getItem(KEY);
+      // Сохраняем предыдущую корректную версию отдельно до обновления основной.
+      if (previous && previous !== next) {
+        try {
+          JSON.parse(previous);
+          localStorage.setItem(BACKUP_KEY, previous);
+        } catch {
+          // Не копируем повреждённые данные в резервную копию.
+        }
+      }
+      localStorage.setItem(KEY, next);
     } catch {
-      /* quota */
+      // При нехватке места последняя корректная резервная копия остаётся нетронутой.
     }
   }, [state]);
 
@@ -383,16 +407,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const importData = useCallback((json: unknown) => {
+    if (!json || typeof json !== 'object') return false;
+    const d = json as Partial<AppState>;
+    const validProfiles = Array.isArray(d.profiles) && d.profiles.length > 0 && d.profiles.every(
+      (p) => p && typeof p.id === 'string' && typeof p.name === 'string',
+    );
+    const validEvents = Array.isArray(d.events) && d.events.every(
+      (e) => e && typeof e.id === 'string' && typeof e.profileId === 'string' &&
+        typeof e.type === 'string' && typeof e.start === 'number' && Number.isFinite(e.start),
+    );
+    if (d.version !== 3 || !validProfiles || !validEvents) return false;
     try {
-      const d = json as Partial<AppState> & { baby?: { name?: string; birth?: string }; events?: unknown[] };
-      if (!d || typeof d !== 'object') return false;
-      if (Array.isArray(d.profiles) || d.version === 3) {
-        const s = normalize(d);
-        s.settings.onboarded = true;
-        setState(s);
-        return true;
-      }
-      return false;
+      const s = normalize(d);
+      s.settings.onboarded = true;
+      setState(s);
+      return true;
     } catch {
       return false;
     }
@@ -429,6 +458,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const due = last.start + state.settings.feedInterval * HOUR;
       if (Date.now() < due) return;
       if (state.notified[pid] === last.id) return;
+      const [quietStartH, quietStartM] = (state.settings.quietHoursStart || '22:00').split(':').map(Number);
+      const [quietEndH, quietEndM] = (state.settings.quietHoursEnd || '07:00').split(':').map(Number);
+      const now = new Date();
+      const minute = now.getHours() * 60 + now.getMinutes();
+      const quietStart = quietStartH * 60 + quietStartM;
+      const quietEnd = quietEndH * 60 + quietEndM;
+      const quiet = quietStart !== quietEnd && (quietStart < quietEnd
+        ? minute >= quietStart && minute < quietEnd
+        : minute >= quietStart || minute < quietEnd);
+      if (quiet) return;
       markNotified(last.id);
       showToast('⏰ Пора кормить');
       vibrate([200, 100, 200]);
@@ -444,7 +483,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     tick();
     const id = setInterval(tick, 30000);
     return () => clearInterval(id);
-  }, [state.settings.reminders, state.settings.feedInterval, state.notified, events, active.nursing, pid, markNotified, showToast]);
+  }, [state.settings.reminders, state.settings.feedInterval, state.settings.quietHoursStart, state.settings.quietHoursEnd, state.notified, events, active.nursing, pid, markNotified, showToast]);
 
   // онбординг
   useEffect(() => {
