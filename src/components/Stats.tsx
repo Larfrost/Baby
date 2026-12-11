@@ -46,6 +46,19 @@ export default function Stats() {
   const avg = (f: (s: (typeof days)[0]['s']) => number) => days.reduce((a, x) => a + f(x.s), 0) / n;
   const from = today - (range - 1) * DAY;
   const withData = events.some((e) => e.start >= from && e.start < today + DAY);
+  const previousFrom = from - range * DAY;
+  const previousDays = Array.from({ length: range }, (_, i) => summarize(events, previousFrom + i * DAY));
+  const previousHasData = events.some((e) => e.start >= previousFrom && e.start < from);
+  const previousSleep = previousDays.reduce((sum, day) => sum + day.sleepMs, 0) / Math.max(1, range);
+  const sleepDelta = avg((s) => s.sleepMs) - previousSleep;
+  const feedTimes = events
+    .filter((e) => (e.type === 'nursing' || e.type === 'bottle' || e.type === 'solids') && e.start >= from && e.start < today + DAY)
+    .map((e) => e.start).sort((a, b) => a - b);
+  const intervals = feedTimes.slice(1).map((t, i) => t - feedTimes[i]).filter((v) => v > 0);
+  const sortedIntervals = intervals.slice().sort((a, b) => a - b);
+  const typicalFeedGap = sortedIntervals.length
+    ? sortedIntervals[Math.floor(sortedIntervals.length / 2)]
+    : null;
   const hours = Array(24).fill(0) as number[];
   events.forEach((e) => {
     if ((e.type === 'bottle' || e.type === 'nursing' || e.type === 'solids') && e.start >= from && e.start < today + DAY) hours[new Date(e.start).getHours()]++;
@@ -58,6 +71,22 @@ export default function Stats() {
       <div className="h1 mb-3">Статистика</div>
       <div className="seg mb-4">{[7, 14, 30].map((r) => <button key={r} className={cn(range === r && 'on')} onClick={() => setRange(r)}>{r} дней</button>)}</div>
       {!withData ? <div className="card empty">Данных пока нет. Добавьте записи, и здесь появятся графики 📊</div> : <>
+        {typicalFeedGap !== null && <div className="card">
+          <div className="title">Личный ритм</div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="stat"><div className="l">🍼 Типичный интервал между кормлениями</div><div className="v">{fmtDur(typicalFeedGap)}</div></div>
+            <div className="stat"><div className="l">📅 Записей о кормлении</div><div className="v">{feedTimes.length}</div></div>
+          </div>
+          <div className="mini mt-2">Интервал рассчитан по медиане записей за выбранный период и отражает только внесённые данные.</div>
+        </div>}
+        {previousHasData && <div className="card">
+          <div className="title">Изменения относительно предыдущих {range} дней</div>
+          <div className="stat">
+            <div className="l">😴 Средняя продолжительность сна за сутки</div>
+            <div className="v">{sleepDelta >= 0 ? '+' : '−'}{fmtDur(Math.abs(sleepDelta))}</div>
+            <div className="mini">{sleepDelta >= 0 ? 'Больше' : 'Меньше'} сна в среднем за день по сравнению с предыдущим периодом.</div>
+          </div>
+        </div>}
         <div className="card">
           <div className="title">В среднем за день</div>
           <div className="grid grid-cols-2 gap-2.5">
