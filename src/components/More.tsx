@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useApp } from '../lib/store';
 import { Sheet, SheetHeader } from './ui';
-import { MIN, ageInfo, fmtDate, fmtDur, fmtTime, startOfDay, DAY } from '../lib/time';
+import { ageInfo, fmtDate, fmtDur, fmtTime, startOfDay, DAY } from '../lib/time';
 import { eventTitle, summarize } from '../lib/events';
 import { cn } from '../utils/cn';
 
@@ -20,19 +20,20 @@ export function buildReport(
   lines.push('');
   const sums = [];
   for (let i = 0; i < days; i++) sums.push({ d: today - i * DAY, s: summarize(events, today - i * DAY) });
-  const act = sums.filter((x) => x.s.feeds || x.s.sleepMs || x.s.diapers);
-  const n = Math.max(1, act.length);
-  const avg = (f: (s: ReturnType<typeof summarize>) => number) => act.reduce((a, x) => a + f(x.s), 0) / n;
+  // Среднее считаем по каждому календарному дню периода, включая дни без записей.
+  const n = Math.max(1, days);
+  const avg = (f: (s: ReturnType<typeof summarize>) => number) => sums.reduce((a, x) => a + f(x.s), 0) / n;
   lines.push('В СРЕДНЕМ ЗА ДЕНЬ');
   lines.push(`• Кормлений: ${avg((s) => s.feeds).toFixed(1)}`);
   lines.push(`• Смесь/молоко из бутылочки: ${Math.round(avg((s) => s.bottleMl))} мл`);
   lines.push(`• Сон: ${fmtDur(avg((s) => s.sleepMs))} (днём ${fmtDur(avg((s) => s.napMs))}, ночью ${fmtDur(avg((s) => s.nightMs))})`);
   lines.push(`• Подгузников: ${avg((s) => s.diapers).toFixed(1)} (мокрых ${avg((s) => s.wet).toFixed(1)}, грязных ${avg((s) => s.dirty).toFixed(1)})`);
   const from = today - (days - 1) * DAY;
-  const rel = events.filter((e) => e.start >= from);
+  // Не включаем будущие записи и события за пределами выбранного периода.
+  const rel = events.filter((e) => e.start >= from && e.start < today + DAY);
   const temps = rel.filter((e) => e.type === 'temp');
   const meds = rel.filter((e) => e.type === 'med');
-  const growth = events.filter((e) => e.type === 'growth').slice(0, 3);
+  const growth = rel.filter((e) => e.type === 'growth').slice(0, 3);
   const solids = [...new Set(rel.filter((e) => e.type === 'solids' && e.food).map((e) => e.food))];
   if (temps.length) {
     lines.push('');
@@ -53,7 +54,6 @@ export function buildReport(
     lines.push('ИЗМЕРЕНИЯ');
     growth.forEach((e) => lines.push(`• ${fmtDate(e.start)} — ${eventTitle(e).replace('Измерения · ', '')}`));
   }
-  void MIN;
   return lines.join('\n');
 }
 
