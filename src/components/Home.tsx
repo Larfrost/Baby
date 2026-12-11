@@ -13,6 +13,7 @@ import {
 } from '../lib/time';
 import { eventTitle, isFeed, summarize } from '../lib/events';
 import { bandForAge } from '../data/content';
+import { normForMonths } from '../data/sleep';
 import { Ring } from './ui';
 import DayStrip from './DayStrip';
 import EventRow from './EventRow';
@@ -145,65 +146,113 @@ function PumpTimerCard() {
   );
 }
 
-/** Прогноз следующего сна по окнам бодрствования (как в Huckleberry) */
+/** Прогноз следующего сна и пробуждения с обновлением в реальном времени. */
 function SleepPrediction() {
   const { events, active, profile, startSleep } = useApp();
   const now = useNow(15000);
   const age = ageInfo(profile.birth);
-  if (active.sleep) return null;
-  const lastSleep = events.find((e) => e.type === 'sleep' && e.end);
   const [wMin, wMax] = wakeWindowForAge(age.monthsFloat);
-  if (!lastSleep || !lastSleep.end) {
+  const completedSleeps = useMemo(
+    () => events
+      .filter((e) => e.type === 'sleep' && e.end && e.end <= now && e.end > e.start)
+      .sort((a, b) => (b.end || 0) - (a.end || 0)),
+    [events, now],
+  );
+  const lastSleep = completedSleeps[0];
+  const todayNaps = completedSleeps.filter((e) => e.start >= startOfDay(now) && new Date(e.start).getHours() >= 6 && new Date(e.start).getHours() < 19).length;
+  const isNight = active.sleep ? (new Date(active.sleep.start).getHours() >= 19 || new Date(active.sleep.start).getHours() < 6) : false;
+
+  // Берём медиану последних похожих снов, чтобы прогноз постепенно подстраивался под малыша.
+  const typicalDuration = (night: boolean) => {
+    const samples = completedSleeps
+      .filter((e) => {
+        const h = new Date(e.start).getHours();
+        const eventIsNight = h >= 19 || h < 6;
+        const duration = (e.end || 0) - e.start;
+        return eventIsNight === night && duration >= (night ? 3 : 15) * MIN && duration <= (night ? 16 : 240) * MIN;
+      })
+      .slice(0, 8)
+      .map((e) => (e.end || 0) - e.start)
+      .sort((a, b) => a - b);
+    if (samples.length) return samples[Math.floor(samples.length / 2)];
+    if (night) return 10 * HOUR;
+    const norms = normForMonths(age.monthsFloat).naps;
+    return (norms[Math.min(todayNaps, norms.length - 1)] || 60) * MIN;
+  };
+
+  if (active.sleep) {
+    const expectedDuration = typicalDuration(isNight);
+    const expectedWake = active.sleep.start + expectedDuration;
+    const remaining = expectedWake - now;
+    const progress = (now - active.sleep.start) / expectedDuration;
     return (
-      <div className="card flex items-center gap-3">
-        <span className="text-3xl">🌙</span>
-        <div className="flex-1">
-          <div className="font-extrabold">Прогноз сна</div>
-          <div className="hint">Запишите первый сон — и мы подскажем, когда малышу пора спать снова.</div>
+      <div className="card relative overflow-hidden text-white" style={{ background: 'linear-gradient(135deg,#5146a8,#8b7cf5)' }}>
+        <div className="relative z-[1] flex items-center gap-4">
+          <Ring progress={progress} color="#fff">
+            <div className="text-[11px] font-bold opacity-80">спит уже</div>
+            <div className="text-[19px] font-extrabold leading-tight">{fmtDurShort(now - active.sleep.start)}</div>
+          </Ring>
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider opacity-80">😴 Малыш спит</div>
+            <div className="text-[18px] font-extrabold leading-tight">Пробуждение около {fmtTime(expectedWake)}</div>
+            <div className="mt-1 text-[12px] font-semibold opacity-90">
+              {remaining > 0 ? `Ориентировочно через ${fmtDurShort(remaining)}` : 'Ожидаемое время уже прошло — ориентируйтесь на малыша'}
+            </div>
+            <div className="mt-1 text-[11px] opacity-80">Расчёт по возрасту и прошлым снам. Не нужно будить по таймеру.</div>
+          </div>
         </div>
-        <button className="ghost" onClick={startSleep}>
-          Уснул
-        </button>
       </div>
     );
   }
-  const awake = now - lastSleep.end;
-  const progress = awake / (wMax * MIN);
-  const startIn = lastSleep.end + wMin * MIN - now;
-  const endIn = lastSleep.end + wMax * MIN - now;
-  let status: string;
-  let color = '#fff';
-  let bg = 'linear-gradient(135deg,#5b8def,#8b7cf5)';
-  if (startIn > 0) status = `Окно сна через ~${fmtDurShort(startIn)}`;
-  else if (endIn > 0) {
-    status = 'Пора укладывать 💤';
-    bg = 'linear-gradient(135deg,#f59e0b,#ff7a59)';
-  } else {
-    status = 'Пересып бодрствования — укладывайте скорее';
-    bg = 'linear-gradient(135deg,#e5484d,#ff7a59)';
+
+  if (!lastSleep?.end) {
+    return (
+      <div className="card flex items-center gap-3">
+        <span className="text-3xl">🌙</span>
+        <div className="min-w-0 flex-1">
+          <div className="font-extrabold">Прогноз сна</div>
+          <div className="hint">Запишите, когда малыш проснулся или завершился первый сон — тогда рассчитаем время следующего укладывания.</div>
+        </div>
+        <button className="ghost" onClick={startSleep}>Уснул</button>
+      </div>
+    );
   }
+
+  const awake = Math.max(0, now - lastSleep.end);
+  const startAt = lastSleep.end + wMin * MIN;
+  const endAt = lastSleep.end + wMax * MIN;
+  const progress = awake / (wMax * MIN);
+  const inWindow = now >= startAt && now <= endAt;
+  const overdue = now > endAt;
+  const bg = overdue
+    ? 'linear-gradient(135deg,#e5484d,#ff7a59)'
+    : inWindow
+      ? 'linear-gradient(135deg,#f59e0b,#ff9b55)'
+      : 'linear-gradient(135deg,#477bd8,#8878ed)';
   return (
     <div className="card relative overflow-hidden text-white" style={{ background: bg }}>
       <div className="relative z-[1] flex items-center gap-4">
-        <Ring progress={progress} color={color}>
+        <Ring progress={progress} color="#fff">
           <div className="text-[11px] font-bold opacity-80">бодрствует</div>
-          <div className="text-[20px] font-extrabold leading-tight">{fmtDurShort(awake)}</div>
+          <div className="text-[19px] font-extrabold leading-tight">{fmtDurShort(awake)}</div>
         </Ring>
         <div className="min-w-0 flex-1">
           <div className="text-[11px] font-extrabold uppercase tracking-wider opacity-80">Следующий сон</div>
-          <div className="text-[17px] font-extrabold leading-tight">{status}</div>
-          <div className="mt-1 text-[12px] font-semibold opacity-90">
-            {age.known ? `Для ${age.text}: окно ${fmtDur(wMin * MIN)} – ${fmtDur(wMax * MIN)}` : 'Укажите дату рождения для точного прогноза'}
+          <div className="text-[18px] font-extrabold leading-tight">
+            {overdue ? 'Пора укладывать' : inWindow ? 'Подходящее время для сна' : `Укладывать в ${fmtTime(startAt)}–${fmtTime(endAt)}`}
           </div>
-          <button className="pill mt-2" style={{ background: '#fff', color: '#4f5fe0' }} onClick={startSleep}>
-            😴 Уснул
-          </button>
+          <div className="mt-1 text-[12px] font-semibold opacity-90">
+            {overdue ? `Окно закончилось в ${fmtTime(endAt)} · лучше начать укладывание сейчас` : inWindow ? `Окно сна до ${fmtTime(endAt)}` : `До начала окна примерно ${fmtDurShort(startAt - now)}`}
+          </div>
+          <div className="mt-1 text-[11px] opacity-80">
+            {age.known ? `Возраст: ${age.text} · окно бодрствования ${fmtDur(wMin * MIN)}–${fmtDur(wMax * MIN)}` : 'Укажите дату рождения для возрастного прогноза'}
+          </div>
+          <button className="pill mt-2" style={{ background: '#fff', color: '#4f5fe0' }} onClick={startSleep}>😴 Малыш уснул</button>
         </div>
       </div>
     </div>
   );
 }
-
 function Status() {
   const { events, state, active } = useApp();
   const now = useNow(15000);
