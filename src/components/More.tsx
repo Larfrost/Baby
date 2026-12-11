@@ -187,15 +187,25 @@ export default function More() {
 
   const onImport = (f?: File) => {
     if (!f) return;
+    if (f.size > 15 * 1024 * 1024) {
+      showToast('Файл слишком большой. Максимальный размер — 15 МБ');
+      if (file.current) file.current.value = '';
+      return;
+    }
+    if (!confirm('Восстановить данные из этой копии? Текущие записи и настройки будут заменены. Перед этим скачайте копию текущих данных.')) {
+      if (file.current) file.current.value = '';
+      return;
+    }
     const r = new FileReader();
     r.onload = () => {
       try {
         const ok = importData(JSON.parse(String(r.result)));
-        showToast(ok ? 'Данные импортированы' : 'Файл не прошёл проверку. Текущие данные не изменены');
+        showToast(ok ? 'Данные восстановлены из копии' : 'Файл не прошёл проверку. Текущие данные не изменены');
       } catch {
         showToast('Не удалось прочитать файл. Текущие данные не изменены');
       }
     };
+    r.onerror = () => showToast('Ошибка чтения файла. Текущие данные не изменены');
     r.readAsText(f);
     if (file.current) file.current.value = '';
   };
