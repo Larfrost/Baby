@@ -103,16 +103,46 @@ function NursingTimerCard() {
 }
 
 function SleepTimerCard() {
-  const { active, finishSleep, cancelSleep, profile } = useApp();
-  const now = useNow();
+  const { active, finishSleep, cancelSleep, profile, events } = useApp();
+  const now = useNow(15000);
   const s = active.sleep;
   if (!s) return null;
   const age = ageInfo(profile.birth);
+  const night = new Date(s.start).getHours() >= 19 || new Date(s.start).getHours() < 6;
+  const previous = events
+    .filter((e) => e.type === 'sleep' && e.end && e.end <= now && e.end > e.start)
+    .sort((a, b) => (b.end || 0) - (a.end || 0));
+  const similar = previous
+    .filter((e) => {
+      const h = new Date(e.start).getHours();
+      const wasNight = h >= 19 || h < 6;
+      const duration = (e.end || 0) - e.start;
+      return wasNight === night && duration >= (night ? 3 : 15) * MIN && duration <= (night ? 16 : 240) * MIN;
+    })
+    .slice(0, 8)
+    .map((e) => (e.end || 0) - e.start)
+    .sort((a, b) => a - b);
+  const napIndex = previous.filter((e) => e.start >= startOfDay(now) && new Date(e.start).getHours() >= 6 && new Date(e.start).getHours() < 19).length;
+  const expectedDuration = similar.length
+    ? similar[Math.floor(similar.length / 2)]
+    : night
+      ? 10 * HOUR
+      : (normForMonths(age.monthsFloat).naps[Math.min(napIndex, normForMonths(age.monthsFloat).naps.length - 1)] || 60) * MIN;
+  const expectedWake = s.start + expectedDuration;
+  const remaining = expectedWake - now;
   return (
     <div className="timer-card sleep">
       <div className="sub relative z-[1]">😴 Малыш спит с {fmtTime(s.start)}</div>
       <div className="big pulse relative z-[1] mt-1">{fmtHMS(now - s.start)}</div>
-      <div className="sub relative z-[1] mt-1">{age.known ? 'Тихо, не будите 🤫' : 'Шшш...'}</div>
+      <div className="relative z-[1] mt-3 rounded-xl px-3 py-2.5" style={{ background: 'rgba(255,255,255,.18)' }}>
+        <div className="text-[11px] font-bold uppercase tracking-wide opacity-85">🌤 Ориентировочное пробуждение</div>
+        <div className="mt-0.5 text-[25px] font-extrabold leading-tight">{fmtTime(expectedWake)}</div>
+        <div className="mt-0.5 text-[12px] font-semibold">
+          {remaining > 0 ? `Примерно через ${fmtDurShort(remaining)}` : 'Ожидаемое время уже прошло — малыш может проснуться в любой момент'}
+        </div>
+        <div className="mt-1 text-[10px] opacity-80">Прогноз по возрастным нормам и прошлым снам. Это ориентир, не время для обязательного пробуждения.</div>
+      </div>
+      <div className="sub relative z-[1] mt-2">{age.known ? 'Тихо, не будите 🤫' : 'Шшш...'}</div>
       <div className="relative z-[1] mt-3 grid grid-cols-2 gap-2">
         <button className="pill" style={{ background: '#fff', color: '#4f5fe0' }} onClick={finishSleep}>
           ☀️ Проснулся
