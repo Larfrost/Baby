@@ -206,27 +206,6 @@ function SleepPrediction() {
     [events, now],
   );
   const lastSleep = completedSleeps[0];
-  const todayNaps = completedSleeps.filter((e) => e.start >= startOfDay(now) && new Date(e.start).getHours() >= 6 && new Date(e.start).getHours() < 19).length;
-  const isNight = active.sleep ? (new Date(active.sleep.start).getHours() >= 19 || new Date(active.sleep.start).getHours() < 6) : false;
-
-  // Берём медиану последних похожих снов, чтобы прогноз постепенно подстраивался под малыша.
-  const typicalDuration = (night: boolean) => {
-    const samples = completedSleeps
-      .filter((e) => {
-        const h = new Date(e.start).getHours();
-        const eventIsNight = h >= 19 || h < 6;
-        const duration = (e.end || 0) - e.start;
-        return eventIsNight === night && duration >= (night ? 3 : 15) * MIN && duration <= (night ? 16 : 240) * MIN;
-      })
-      .slice(0, 8)
-      .map((e) => (e.end || 0) - e.start)
-      .sort((a, b) => a - b);
-    if (samples.length) return samples[Math.floor(samples.length / 2)];
-    if (night) return 10 * HOUR;
-    const norms = normForMonths(age.monthsFloat).naps;
-    return (norms[Math.min(todayNaps, norms.length - 1)] || 60) * MIN;
-  };
-
   if (active.sleep) return null;
 
   if (!lastSleep?.end) {
