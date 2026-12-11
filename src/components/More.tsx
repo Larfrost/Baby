@@ -97,8 +97,41 @@ function csvCell(value: unknown) {
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
+function buildHandoff(profileName: string, events: ReturnType<typeof useApp>['events'], active: ReturnType<typeof useApp>['active']) {
+  const now = Date.now();
+  const from = now - 12 * 60 * 60 * 1000;
+  const recent = events.filter((e) => e.start >= from && e.start <= now).slice().sort((a, b) => a.start - b.start);
+  const lines = [
+    `Передача ухода · ${profileName}`,
+    `Последние 12 часов · ${new Date(now).toLocaleString('ru-RU')}`,
+    '',
+  ];
+  const types = [
+    ['Кормление', (e: (typeof recent)[number]) => e.type === 'nursing' || e.type === 'bottle' || e.type === 'solids'],
+    ['Сон', (e: (typeof recent)[number]) => e.type === 'sleep'],
+    ['Подгузники', (e: (typeof recent)[number]) => e.type === 'diaper'],
+    ['Здоровье', (e: (typeof recent)[number]) => e.type === 'temp' || e.type === 'med'],
+    ['Заметки', (e: (typeof recent)[number]) => e.type === 'note'],
+  ] as const;
+  for (const [label, test] of types) {
+    const list = recent.filter(test);
+    if (!list.length) continue;
+    lines.push(label.toUpperCase());
+    list.forEach((e) => lines.push(`• ${new Date(e.start).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} — ${eventTitle(e)}${e.note ? ` · ${e.note}` : ''}`));
+    lines.push('');
+  }
+  if (active.nursing || active.sleep || active.pumping) {
+    lines.push('СЕЙЧАС');
+    if (active.nursing) lines.push('• Идёт кормление грудью');
+    if (active.sleep) lines.push(`• Идёт сон с ${new Date(active.sleep.start).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`);
+    if (active.pumping) lines.push('• Идёт сцеживание');
+  }
+  if (recent.length === 0 && !active.nursing && !active.sleep && !active.pumping) lines.push('За этот период записей нет.');
+  return lines.join('\\n');
+}
+
 export default function More() {
-  const { state, profile, events, openSheet, setSettings, importData, resetAll, showToast, switchProfile } = useApp();
+  const { state, profile, events, active, openSheet, setSettings, importData, resetAll, showToast, switchProfile } = useApp();
   const file = useRef<HTMLInputElement>(null);
 
   const download = (content: string, name: string, type: string) => {
@@ -111,7 +144,7 @@ export default function More() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
-  const exportJson = () => {
+  const shareHandoff = async () => {\n    const text = buildHandoff(profile.name, events, active);\n    try {\n      if (navigator.share) { await navigator.share({ title: 'Передача ухода', text }); return; }\n      await navigator.clipboard.writeText(text);\n      showToast('Сводка для близкого скопирована');\n    } catch {\n      showToast('Не удалось поделиться сводкой');\n    }\n  };\n\n  const exportJson = () => {
     download(JSON.stringify(state, null, 2), `baby-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
     showToast('Резервная копия сохранена');
   };
@@ -178,6 +211,9 @@ export default function More() {
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
+        <button className="card !mb-3.5 text-left" onClick={shareHandoff}>
+          <div className="text-3xl">🤝</div><div className="mt-1 font-extrabold">Передать смену</div><div className="hint !text-[12px]">Краткая сводка для второго родителя</div>
+        </button>
         <button className="card !mb-3.5 text-left" onClick={() => openSheet({ kind: 'report' })}>
           <div className="text-3xl">📋</div><div className="mt-1 font-extrabold">Отчёт для врача</div><div className="hint !text-[12px]">Сводка за неделю одним касанием</div>
         </button>
